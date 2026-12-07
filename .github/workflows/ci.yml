@@ -1,0 +1,65 @@
+name: CI
+
+permissions:
+  contents: read
+
+concurrency: 
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }} # cancels any in-progress runs of this workflow for the same PR
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false # run all jobs even if one fails
+      matrix:
+        python-version:
+        - "3.11"
+        - "3.12"
+        - "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: latest-known
+          require-checksums: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install the project
+        run: uv sync --locked 
+
+      - name: Run linter
+        run: uv run ruff check .
+
+      - name: Run formatter
+        run: uv run ruff format --check .
+
+      - name: Run type checker
+        run: uv run mypy .
+      
+      - name: Run tests
+        run: uv run pytest tests
+  
+  ci-ok:
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: 
+      - test
+    steps:
+      - name: Fail if any required job did not succeed
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled')
+        run: exit 1
+
