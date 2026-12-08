@@ -18,6 +18,10 @@ The coding rules S1's prompt holds (``options.rules``) reach the agent as its
 ``instructions`` (precisiondata/aatm#127), so the two systems differ only in their
 pipeline. Every code the agent finishes with is output, whatever its confidence;
 the confidence is kept as the code's ``confidence`` and in the details.
+
+On MDACE, procedure mentions are coded by the same agent searching ICD-10-PCS
+(``vocabularies=["ICD10PCS"]``), in a batch of their own, with a target naming an
+ICD-10-PCS code.
 """
 
 from typing import Any
@@ -26,7 +30,7 @@ from aatm.llm import LLMSettings
 
 from aatm_coding_benchmark.codes import normalize_code
 from aatm_coding_benchmark.config import RunConfig
-from aatm_coding_benchmark.data.models import Document
+from aatm_coding_benchmark.data.models import CodeSystem, Document
 from aatm_coding_benchmark.paths import REPO_ROOT
 from aatm_coding_benchmark.systems.base import (
     Evidence,
@@ -35,8 +39,11 @@ from aatm_coding_benchmark.systems.base import (
     register_system,
 )
 from aatm_coding_benchmark.systems.s1 import (
+    ALL_KIND_LABELS,
     KIND_LABELS,
+    PROCEDURE_LABELS,
     VOCABULARIES,
+    VOCABULARY_OF,
     Mention,
     check_index,
     line_of,
@@ -67,7 +74,7 @@ def context_of(text: str, mention: Mention) -> Any:
         text=mention.text,
         related=related,
         sentence=line_of(text, mention.begin, mention.end),
-        target=f"ICD-10-CM code of a {KIND_LABELS[mention.kind]}",
+        target=f"{mention.code_system} code of a {ALL_KIND_LABELS[mention.kind]}",
     )
 
 
@@ -82,28 +89,43 @@ class S2System:
         code_index: CodeIndex,
         description: dict[str, Any],
         max_concurrency: int = 8,
+        procedure_index: CodeIndex | None = None,
     ) -> None:
+        """`procedure_index` is the ICD-10-PCS index, for procedure mentions."""
         self.extractor = extractor
         self.agent = agent
-        self.code_index = code_index
+        self.code_indexes: dict[str, CodeIndex] = {"ICD-10-CM": code_index}
+        if procedure_index is not None:
+            self.code_indexes["ICD-10-PCS"] = procedure_index
         self.description = description
         self.max_concurrency = max_concurrency
+
+    async def _search(self, text: str, mentions: list[Mention]) -> list[Any]:
+        """The agent's results for `mentions`, in order: one batch per code system."""
+        results: list[Any] = [None] * len(mentions)
+        for system in dict.fromkeys(m.code_system for m in mentions):
+            if system not in self.code_indexes:
+                raise ValueError(f"S2 was built without {system} codes")
+            positions = [i for i, m in enumerate(mentions) if m.code_system == system]
+            found = await self.agent.search_many(
+                [(context_of(text, mentions[i]), None) for i in positions],
+                None,
+                [VOCABULARY_OF[system]],
+                max_concurrency=self.max_concurrency,
+                standard=False,
+            )
+            for i, result in zip(positions, found, strict=True):
+                results[i] = result
+        return results
 
     async def code(self, document: Document) -> SystemOutput:
         (extraction,) = await self.extractor([document.text])
         mentions, dropped = mentions_from_records(extraction.to_records())
-        contexts = [context_of(document.text, m) for m in mentions]
-        results = await self.agent.search_many(
-            [(c, None) for c in contexts],
-            None,
-            VOCABULARIES,
-            max_concurrency=self.max_concurrency,
-            standard=False,
-        )
+        results = await self._search(document.text, mentions)
 
         entries: list[dict[str, Any]] = []
-        evidence: dict[str, list[Evidence]] = {}
-        best: dict[str, tuple[float | None, str | None]] = {}
+        evidence: dict[tuple[CodeSystem, str], list[Evidence]] = {}
+        best: dict[tuple[CodeSystem, str], tuple[float | None, str | None]] = {}
         for mention, result in zip(mentions, results, strict=True):
             entry: dict[str, Any] = mention.model_dump()
             concept = result.concept
@@ -117,23 +139,26 @@ class S2System:
                 trace=result.trace,
             )
             if code is not None:
-                entry["status"] = self.code_index.status(normalize_code(code)).value
-                evidence.setdefault(code, []).append(
+                index = self.code_indexes[mention.code_system]
+                entry["status"] = index.status(normalize_code(code)).value
+                key = (mention.code_system, code)
+                evidence.setdefault(key, []).append(
                     Evidence(begin=mention.begin, end=mention.end)
                 )
                 # A code found for several mentions keeps its highest confidence.
-                if code not in best or (result.score or 0) > (best[code][0] or 0):
-                    best[code] = (result.score, result.rationale)
+                if key not in best or (result.score or 0) > (best[key][0] or 0):
+                    best[key] = (result.score, result.rationale)
             entries.append(entry)
 
         codes = [
             PredictedCode(
                 code=code,
+                code_system=system,
                 evidence=tuple(spans),
-                confidence=best[code][0],
-                rationale=best[code][1],
+                confidence=best[system, code][0],
+                rationale=best[system, code][1],
             )
-            for code, spans in evidence.items()
+            for (system, code), spans in evidence.items()
         ]
         details = {
             "mentions": entries,
@@ -168,7 +193,7 @@ def make_coder(
     )
 
 
-def describe_agent(agent: Any) -> dict[str, Any]:
+def describe_agent(agent: Any, vocabularies: list[str] | None = None) -> dict[str, Any]:
     """The agent's class, budget, tools and the exact system prompt of S2's searches.
 
     The system prompt is aatm's text for source vocabularies, with the coding rules
@@ -178,7 +203,7 @@ def describe_agent(agent: Any) -> dict[str, Any]:
     """
     cls = type(agent)
     system_prompt = agent.system_prompt(None, VOCABULARIES, standard=False)
-    return {
+    described = {
         "class": f"{cls.__module__}.{cls.__qualname__}",
         "max_tool_calls": agent.max_tool_calls,
         "top_k": agent.top_k,
@@ -186,6 +211,12 @@ def describe_agent(agent: Any) -> dict[str, Any]:
         "system_prompt_sha256": sha256(system_prompt),
         "system_prompt": system_prompt,
     }
+    # One system prompt per vocabulary searched; ACI-BENCH's record is left as frozen.
+    for vocabulary in vocabularies or []:
+        if vocabulary not in VOCABULARIES:
+            prompt = agent.system_prompt(None, [vocabulary], standard=False)
+            described[f"system_prompt_{vocabulary}"] = prompt
+    return described
 
 
 @register_system("s2")
@@ -209,7 +240,11 @@ def build_s2(config: RunConfig) -> S2System:
         model_id=config.model, entity_definitions=definitions, settings=settings
     )
     retriever = load_retriever(config.retriever)
-    check_index(retriever)
+    # MDACE also codes procedures to ICD-10-PCS. ACI-BENCH's description is left as
+    # frozen: the procedure entries are added only on MDACE.
+    inpatient = config.dataset == "mdace"
+    vocabularies = [*VOCABULARIES, "ICD10PCS"] if inpatient else VOCABULARIES
+    check_index(retriever, vocabularies)
     coder = make_coder(
         config.model,
         retriever,
@@ -233,12 +268,18 @@ def build_s2(config: RunConfig) -> S2System:
         **rules_description(rules),
         "target_template": "ICD-10-CM code of a {kind}",
         "kind_labels": KIND_LABELS,
-        "agent": describe_agent(coder.agent),
+        "agent": describe_agent(coder.agent, vocabularies),
     }
+    if inpatient:
+        description |= {
+            "vocabularies": vocabularies,
+            "procedure_kind_labels": PROCEDURE_LABELS,
+        }
     return S2System(
         extractor=extractor,
         agent=coder.agent,
         code_index=load_code_index("ICD10CM"),
         description=description,
         max_concurrency=coder.max_concurrency,
+        procedure_index=load_code_index("ICD10PCS") if inpatient else None,
     )

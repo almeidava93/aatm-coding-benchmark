@@ -31,7 +31,7 @@ from aatm.llm.usage import TokenUsage, track_usage
 from pydantic import BaseModel
 
 from aatm_coding_benchmark.config import RunConfig
-from aatm_coding_benchmark.data.models import Document
+from aatm_coding_benchmark.data.models import CodeSystem, Document
 from aatm_coding_benchmark.data.selection import select_documents, source_files
 from aatm_coding_benchmark.manifest import aatm_state, build_manifest, git_state, now
 from aatm_coding_benchmark.paths import DATA_DIR
@@ -108,13 +108,16 @@ def load_records(results: Path) -> dict[str, RunRecord]:
     return records
 
 
-def predictions(records: dict[str, RunRecord]) -> dict[str, list[str]]:
-    """Predicted codes by document, for `aatm_coding_benchmark.metrics.align`.
+def predictions(
+    records: dict[str, RunRecord], code_system: CodeSystem = "ICD-10-CM"
+) -> dict[str, list[str]]:
+    """Predicted codes of one code system by document, for
+    `aatm_coding_benchmark.metrics.align`.
 
     Failed documents are left out, so `align` scores them as empty predictions.
     """
     return {
-        doc_id: [c.code for c in record.codes]
+        doc_id: [c.code for c in record.codes if c.code_system == code_system]
         for doc_id, record in records.items()
         if not record.failed
     }

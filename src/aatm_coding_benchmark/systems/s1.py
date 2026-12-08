@@ -16,6 +16,8 @@ Which mentions are coded:
   ``diagnosis_detail`` children are added to the search query and shown to the model.
 - ``cause_of_injury`` mentions, each coded on its own, with its injury as context.
 - ``health_status`` mentions.
+- ``procedure`` mentions (MDACE), with their ``procedure_detail`` children, searched
+  among ICD-10-PCS codes instead, with a user message and answer of their own.
 
 The document's prediction is the set of distinct chosen codes; each keeps the spans of
 the mentions it was chosen for.
@@ -33,7 +35,7 @@ from pydantic import BaseModel, Field
 
 from aatm_coding_benchmark.codes import normalize_code
 from aatm_coding_benchmark.config import RunConfig
-from aatm_coding_benchmark.data.models import Document
+from aatm_coding_benchmark.data.models import CodeSystem, Document
 from aatm_coding_benchmark.paths import REPO_ROOT, VOCABULARY_DB
 from aatm_coding_benchmark.systems.base import (
     Evidence,
@@ -53,6 +55,9 @@ CODED_WITH = "coded_with"
 INJURY_MECHANISM = "injury_mechanism"
 INJURY_PLACE = "injury_place"
 INJURY_ACTIVITY = "injury_activity"
+# Procedures, MDACE only (mdace_inpatient_v1): coded to ICD-10-PCS.
+PROCEDURE = "procedure"
+PROCEDURE_DETAIL = "procedure_detail"
 
 DEFAULT_TOP_K = 30
 
@@ -78,6 +83,21 @@ KIND_LABELS = {
     **CAUSE_LABELS,
 }
 
+PROCEDURE_LABELS = {PROCEDURE: "procedure performed during this stay"}
+"""Kept apart from `KIND_LABELS`, which the frozen ACI-BENCH descriptions record."""
+
+ALL_KIND_LABELS = {**KIND_LABELS, **PROCEDURE_LABELS}
+
+PROCEDURE_USER_TEMPLATE = USER_TEMPLATE.replace(
+    "Candidate ICD-10-CM codes:", "Candidate ICD-10-PCS codes:"
+)
+
+VOCABULARY_OF: dict[CodeSystem, str] = {
+    "ICD-10-CM": "ICD10CM",
+    "ICD-10-PCS": "ICD10PCS",
+}
+"""The OMOP vocabulary of each code system."""
+
 
 class Mention(BaseModel):
     """One thing to code, built from the extractor's records."""
@@ -90,6 +110,7 @@ class Mention(BaseModel):
     injury: str | None = None
     coded_with: list[str] = Field(default_factory=list)
     """Conditions ICD-10-CM codes together with this one, in a combination code."""
+    code_system: CodeSystem = "ICD-10-CM"
 
     @property
     def query(self) -> str:
@@ -111,6 +132,16 @@ class Choice(BaseModel):
     rationale: str = Field(description="One sentence on why.")
 
 
+class ProcedureChoice(BaseModel):
+    code: str | None = Field(
+        description=(
+            "The chosen ICD-10-PCS code, its 7 characters, exactly as listed among "
+            "the candidates; null if none of them fits."
+        )
+    )
+    rationale: str = Field(description="One sentence on why.")
+
+
 def mentions_from_records(records: Sequence[Any]) -> tuple[list[Mention], list[dict]]:
     """The mentions to code, and the dropped ones (uncertain diagnoses) for details.
 
@@ -120,7 +151,18 @@ def mentions_from_records(records: Sequence[Any]) -> tuple[list[Mention], list[d
     mentions: list[Mention] = []
     dropped: list[dict] = []
     for record in records:
-        if record.key == STATUS:
+        if record.key == PROCEDURE:
+            mentions.append(
+                Mention(
+                    kind=PROCEDURE,
+                    text=record.text,
+                    begin=record.start,
+                    end=record.end,
+                    details=[c.text for c in record.children.get(PROCEDURE_DETAIL, [])],
+                    code_system="ICD-10-PCS",
+                )
+            )
+        elif record.key == STATUS:
             mentions.append(
                 Mention(
                     kind=STATUS, text=record.text, begin=record.start, end=record.end
@@ -172,8 +214,13 @@ def render_user(mention: Mention, line: str, candidates: Sequence[Candidate]) ->
         context.append(f"Injury it caused: {mention.injury}")
     if mention.coded_with:
         context.append("Coded together with: " + "; ".join(mention.coded_with))
-    return USER_TEMPLATE.format(
-        kind=KIND_LABELS[mention.kind],
+    template = (
+        PROCEDURE_USER_TEMPLATE
+        if mention.code_system == "ICD-10-PCS"
+        else USER_TEMPLATE
+    )
+    return template.format(
+        kind=ALL_KIND_LABELS[mention.kind],
         text=mention.text,
         context="\n".join(context),
         line=line,
@@ -181,12 +228,14 @@ def render_user(mention: Mention, line: str, candidates: Sequence[Candidate]) ->
     ).replace("\n\n\n", "\n\n")
 
 
-Search = Callable[[str], Awaitable[list[Candidate]]]
+Search = Callable[[str, str], Awaitable[list[Candidate]]]
+"""(query, OMOP vocabulary) → candidates."""
 
 
 class S1System:
     """`extractor` is an async callable: list of texts → aatm extraction results.
-    `search` is an async callable: query → candidates. `llm` has aatm's ``generate``."""
+    `search` is an async callable: (query, vocabulary) → candidates. `llm` has aatm's
+    ``generate``. `procedure_index` is the ICD-10-PCS index, for procedure mentions."""
 
     def __init__(
         self,
@@ -196,12 +245,15 @@ class S1System:
         system_prompt: str,
         code_index: CodeIndex,
         description: dict[str, Any],
+        procedure_index: CodeIndex | None = None,
     ) -> None:
         self.extractor = extractor
         self.search = search
         self.llm = llm
         self.system_prompt = system_prompt
-        self.code_index = code_index
+        self.code_indexes: dict[str, CodeIndex] = {"ICD-10-CM": code_index}
+        if procedure_index is not None:
+            self.code_indexes["ICD-10-PCS"] = procedure_index
         self.description = description
 
     async def code(self, document: Document) -> SystemOutput:
@@ -211,19 +263,25 @@ class S1System:
             *(self._code_mention(document.text, m) for m in mentions)
         )
 
-        evidence: dict[str, list[Evidence]] = {}
-        rationales: dict[str, str] = {}
+        evidence: dict[tuple[CodeSystem, str], list[Evidence]] = {}
+        rationales: dict[tuple[CodeSystem, str], str] = {}
         for mention, entry in zip(mentions, coded, strict=True):
             code = entry.get("chosen")
             if code is None:
                 continue
-            evidence.setdefault(code, []).append(
+            key = (mention.code_system, code)
+            evidence.setdefault(key, []).append(
                 Evidence(begin=mention.begin, end=mention.end)
             )
-            rationales.setdefault(code, entry["rationale"])
+            rationales.setdefault(key, entry["rationale"])
         codes = [
-            PredictedCode(code=code, evidence=tuple(spans), rationale=rationales[code])
-            for code, spans in evidence.items()
+            PredictedCode(
+                code=code,
+                code_system=system,
+                evidence=tuple(spans),
+                rationale=rationales[system, code],
+            )
+            for (system, code), spans in evidence.items()
         ]
         details = {
             "mentions": coded,
@@ -234,18 +292,24 @@ class S1System:
 
     async def _code_mention(self, text: str, mention: Mention) -> dict[str, Any]:
         entry: dict[str, Any] = mention.model_dump()
-        candidates = await self.search(mention.query)
+        index = self.code_indexes.get(mention.code_system)
+        if index is None:
+            raise ValueError(f"S1 was built without {mention.code_system} codes")
+        candidates = await self.search(
+            mention.query, VOCABULARY_OF[mention.code_system]
+        )
         entry["candidates"] = [c.code for c in candidates]
         entry["chosen"] = None
         if not candidates:
             entry["rationale"] = "no candidates"
             return entry
-        choice: Choice = await self.llm.generate(
+        output_type = ProcedureChoice if mention.kind == PROCEDURE else Choice
+        choice = await self.llm.generate(
             system=self.system_prompt,
             user=render_user(
                 mention, line_of(text, mention.begin, mention.end), candidates
             ),
-            output_type=Choice,
+            output_type=output_type,
         )
         entry["answer"] = choice.code
         entry["rationale"] = choice.rationale
@@ -261,7 +325,7 @@ class S1System:
             entry["status"] = "not_a_candidate"
             return entry
         entry["chosen"] = offered[normalized]
-        entry["status"] = self.code_index.status(normalized).value
+        entry["status"] = index.status(normalized).value
         return entry
 
     def describe(self) -> dict[str, Any]:
@@ -275,7 +339,11 @@ class IndexNotUpToDateError(RuntimeError):
     """The index has no rows for the source vocabulary's own names."""
 
 
-def check_index(retriever: Any) -> None:
+PROBES = {"ICD10CM": "diabetes", "ICD10PCS": "appendectomy"}
+"""A query that finds names of each vocabulary in an up-to-date index."""
+
+
+def check_index(retriever: Any, vocabularies: Sequence[str] = ("ICD10CM",)) -> None:
     """Refuse an index that S1 would search differently from how it was designed.
 
     Two kinds of out-of-date index are refused:
@@ -300,42 +368,46 @@ def check_index(retriever: Any) -> None:
             "`aatm init`, choose Overwrite for the vector database."
         )
 
-    (found,) = retriever.retrieve(
-        ["diabetes"], where=source_filter(None, VOCABULARIES), top_k=1
-    ).results
-    if not found:
-        raise IndexNotUpToDateError(
-            "The search index has no ICD10CM names (expression_vocabulary_id). "
-            "Bring it up to date: run `aatm init`, choose Overwrite for the "
-            "datasets and Repair for the vector database."
-        )
+    for vocabulary in vocabularies:
+        (found,) = retriever.retrieve(
+            [PROBES[vocabulary]], where=source_filter(None, [vocabulary]), top_k=1
+        ).results
+        if not found:
+            raise IndexNotUpToDateError(
+                f"The search index has no {vocabulary} names "
+                "(expression_vocabulary_id). Bring it up to date: run `aatm init`, "
+                "choose Overwrite for the datasets and Repair for the vector database."
+            )
 
 
 def make_search(
-    retriever: Any, top_k: int, vocabulary_db: Path = VOCABULARY_DB
+    retriever: Any,
+    top_k: int,
+    vocabulary_db: Path = VOCABULARY_DB,
+    vocabularies: Sequence[str] = ("ICD10CM",),
 ) -> Search:
-    """ICD-10-CM semantic search over the aatm index, run off the event loop.
+    """Semantic search of one vocabulary over the aatm index, run off the event loop.
 
     `aatm.concept_search.ConceptSearchTools.semantic_search` with ``standard=False``:
     the search is filtered on each name's own vocabulary and returns the `top_k`
-    nearest valid ICD-10-CM codes, in rank order. The embedding model is shared, so
-    searches run one at a time.
+    nearest valid codes of the vocabulary asked for, in rank order. The embedding
+    model is shared, so searches run one at a time.
     """
     from aatm.concept_search.tools import ConceptSearchTools
 
-    check_index(retriever)
+    check_index(retriever, vocabularies)
     tools = ConceptSearchTools(retriever, vocabulary_db, top_k=top_k)
     lock = threading.Lock()
 
-    def search(query: str) -> list[Candidate]:
+    def search(query: str, vocabulary: str) -> list[Candidate]:
         with lock:
             found = tools.semantic_search(
-                query, vocabularies=VOCABULARIES, standard=False, top_k=top_k
+                query, vocabularies=[vocabulary], standard=False, top_k=top_k
             )
         return [Candidate(code=c.concept_code, name=c.concept_name) for c in found]
 
-    async def search_async(query: str) -> list[Candidate]:
-        return await asyncio.to_thread(search, query)
+    async def search_async(query: str, vocabulary: str) -> list[Candidate]:
+        return await asyncio.to_thread(search, query, vocabulary)
 
     return search_async
 
@@ -391,6 +463,10 @@ def build_s1(config: RunConfig) -> S1System:
         model_id=config.model, entity_definitions=definitions, settings=settings
     )
     retriever = load_retriever(config.retriever)
+    # MDACE also codes procedures to ICD-10-PCS. ACI-BENCH's description is left as
+    # frozen: the procedure entries are added only on MDACE.
+    inpatient = config.dataset == "mdace"
+    vocabularies = [*VOCABULARIES, "ICD10PCS"] if inpatient else VOCABULARIES
     description = {
         "system": "s1",
         "model": config.model,
@@ -409,11 +485,19 @@ def build_s1(config: RunConfig) -> S1System:
         "user_template": USER_TEMPLATE,
         "output_schema": Choice.model_json_schema(),
     }
+    if inpatient:
+        description |= {
+            "vocabularies": vocabularies,
+            "procedure_kind_labels": PROCEDURE_LABELS,
+            "procedure_user_template": PROCEDURE_USER_TEMPLATE,
+            "procedure_output_schema": ProcedureChoice.model_json_schema(),
+        }
     return S1System(
         extractor=extractor,
-        search=make_search(retriever, top_k),
+        search=make_search(retriever, top_k, vocabularies=vocabularies),
         llm=create_llm(config.model, settings=settings),
         system_prompt=system_prompt,
         code_index=load_code_index("ICD10CM"),
         description=description,
+        procedure_index=load_code_index("ICD10PCS") if inpatient else None,
     )

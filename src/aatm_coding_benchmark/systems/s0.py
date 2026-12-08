@@ -7,6 +7,9 @@ goes in the run manifest, so a run can't be resumed after the prompt changes.
 Every code the model gives is scored, including codes that don't exist in the
 vocabulary release: they count as false positives (README §4). The vocabulary status
 of each code is kept in ``details`` for the analysis.
+
+On MDACE the model also answers with ICD-10-PCS procedure codes (README §1), in a
+second list of its answer; on ACI-BENCH the answer has diagnoses only, as frozen.
 """
 
 import hashlib
@@ -16,7 +19,7 @@ from aatm.llm import create_llm
 from pydantic import BaseModel, Field
 
 from aatm_coding_benchmark.config import RunConfig
-from aatm_coding_benchmark.data.models import Document
+from aatm_coding_benchmark.data.models import CodeSystem, Document
 from aatm_coding_benchmark.paths import REPO_ROOT
 from aatm_coding_benchmark.systems.base import (
     PredictedCode,
@@ -27,6 +30,7 @@ from aatm_coding_benchmark.systems.evidence import find_span
 from aatm_coding_benchmark.vocabulary import CodeIndex, load_code_index
 
 USER_TEMPLATE = "Clinical note of the encounter:\n\n{text}"
+INPATIENT_USER_TEMPLATE = "Notes of the hospital stay:\n\n{text}"
 
 
 class CodedDiagnosis(BaseModel):
@@ -43,6 +47,22 @@ class CodingAnswer(BaseModel):
     )
 
 
+class CodedProcedure(BaseModel):
+    code: str = Field(
+        description='The ICD-10-PCS code, its 7 characters, e.g. "0FT44ZZ".'
+    )
+    description: str = Field(description="The code's official description.")
+    evidence: str = Field(
+        description="Words copied exactly from the notes that support the code."
+    )
+
+
+class InpatientCodingAnswer(CodingAnswer):
+    procedures: list[CodedProcedure] = Field(
+        description="The ICD-10-PCS codes to report for this stay."
+    )
+
+
 class S0System:
     """The model alone. `llm` is any object with aatm's ``generate`` method."""
 
@@ -52,24 +72,38 @@ class S0System:
         system_prompt: str,
         code_index: CodeIndex,
         description: dict[str, Any],
+        procedure_index: CodeIndex | None = None,
+        user_template: str = USER_TEMPLATE,
     ) -> None:
+        """`procedure_index` set: the model also answers with ICD-10-PCS codes."""
         self.llm = llm
         self.system_prompt = system_prompt
         self.code_index = code_index
+        self.procedure_index = procedure_index
+        self.user_template = user_template
         self.description = description
 
     async def code(self, document: Document) -> SystemOutput:
-        answer: CodingAnswer = await self.llm.generate(
+        answer_type = InpatientCodingAnswer if self.procedure_index else CodingAnswer
+        answer = await self.llm.generate(
             system=self.system_prompt,
-            user=USER_TEMPLATE.format(text=document.text),
-            output_type=CodingAnswer,
+            user=self.user_template.format(text=document.text),
+            output_type=answer_type,
         )
         codes: list[PredictedCode] = []
         answered: list[dict[str, Any]] = []
-        for diagnosis in answer.diagnoses:
+        coded: list[tuple[CodedDiagnosis | CodedProcedure, CodeSystem, CodeIndex]] = [
+            (d, "ICD-10-CM", self.code_index) for d in answer.diagnoses
+        ]
+        if self.procedure_index is not None:
+            coded += [
+                (p, "ICD-10-PCS", self.procedure_index) for p in answer.procedures
+            ]
+        for diagnosis, code_system, index in coded:
             entry: dict[str, Any] = diagnosis.model_dump()
+            entry["code_system"] = code_system
             try:
-                status = self.code_index.status(diagnosis.code)
+                status = index.status(diagnosis.code)
             except ValueError:  # nothing left after normalisation
                 entry["status"] = "unparseable"
                 answered.append(entry)
@@ -81,6 +115,7 @@ class S0System:
             codes.append(
                 PredictedCode(
                     code=diagnosis.code,
+                    code_system=code_system,
                     evidence=(span,) if span else (),
                     rationale=diagnosis.description,
                 )
@@ -100,6 +135,9 @@ def build_s0(config: RunConfig) -> S0System:
         raise ValueError("S0 needs options.prompt: the system prompt file")
     prompt_path = REPO_ROOT / str(prompt_option)
     system_prompt = prompt_path.read_text(encoding="utf-8")
+    inpatient = config.dataset == "mdace"
+    answer_type = InpatientCodingAnswer if inpatient else CodingAnswer
+    user_template = INPATIENT_USER_TEMPLATE if inpatient else USER_TEMPLATE
     description = {
         "system": "s0",
         "model": config.model,
@@ -107,12 +145,14 @@ def build_s0(config: RunConfig) -> S0System:
         "prompt_file": str(prompt_option),
         "prompt_sha256": hashlib.sha256(system_prompt.encode("utf-8")).hexdigest(),
         "prompt": system_prompt,
-        "user_template": USER_TEMPLATE,
-        "output_schema": CodingAnswer.model_json_schema(),
+        "user_template": user_template,
+        "output_schema": answer_type.model_json_schema(),
     }
     return S0System(
         llm=create_llm(config.model, settings=config.settings or None),
         system_prompt=system_prompt,
         code_index=load_code_index("ICD10CM"),
         description=description,
+        procedure_index=load_code_index("ICD10PCS") if inpatient else None,
+        user_template=user_template,
     )

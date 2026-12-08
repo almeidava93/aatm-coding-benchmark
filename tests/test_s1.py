@@ -92,7 +92,7 @@ async def fake_extractor(texts: list[str]) -> list[Any]:
     return [SimpleNamespace(to_records=lambda: RECORDS, unmatched_entities=[])]
 
 
-async def fake_search(query: str) -> list[Candidate]:
+async def fake_search(query: str, vocabulary: str = "ICD10CM") -> list[Candidate]:
     return CANDIDATES[query]
 
 
@@ -218,7 +218,7 @@ def test_one_code_from_several_mentions_keeps_every_span() -> None:
     async def extractor(texts: list[str]) -> list[Any]:
         return [SimpleNamespace(to_records=lambda: records, unmatched_entities=[])]
 
-    async def search(query: str) -> list[Candidate]:
+    async def search(query: str, vocabulary: str = "ICD10CM") -> list[Candidate]:
         return [Candidate(code="Z94.0", name="Kidney transplant status")]
 
     llm = FakeLLM(

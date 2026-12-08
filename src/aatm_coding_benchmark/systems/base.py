@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from aatm_coding_benchmark.codes import normalize_code
-from aatm_coding_benchmark.data.models import Document
+from aatm_coding_benchmark.data.models import CodeSystem, Document
 
 if TYPE_CHECKING:
     from aatm_coding_benchmark.config import RunConfig
@@ -35,6 +35,8 @@ class PredictedCode(BaseModel):
 
     Attributes:
         code: The code, normalised on creation.
+        code_system: ``ICD-10-CM`` (a diagnosis) or ``ICD-10-PCS`` (a procedure,
+            MDACE only). Scored against the gold of the same code system.
         evidence: Spans of the document that support it, when the system gives them.
         confidence: The system's confidence, from 0 to 1, when it gives one.
         rationale: Why the system chose it, when it says.
@@ -43,6 +45,7 @@ class PredictedCode(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     code: str
+    code_system: CodeSystem = "ICD-10-CM"
     evidence: tuple[Evidence, ...] = ()
     confidence: float | None = None
     rationale: str | None = None
