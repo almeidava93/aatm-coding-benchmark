@@ -1,0 +1,120 @@
+{
+  "config": {
+    "name": "s0_aci_final",
+    "system": "s0",
+    "dataset": "aci-bench",
+    "documents": "all",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "retriever": null,
+    "options": {
+      "prompt": "configs/prompts/s0_v3d.md"
+    }
+  },
+  "config_hash": "02d9c7adef27afad414cbe77198d7cdeadb937dd498bf266f235965834fb3504",
+  "run": 3,
+  "system": {
+    "system": "s0",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "prompt_file": "configs/prompts/s0_v3d.md",
+    "prompt_sha256": "5b082003da99e7431847b014ec1220ab339d06c0d3eca5ea38995b978c367ec5",
+    "prompt": "You are a certified professional medical coder. You assign ICD-10-CM diagnosis codes to outpatient encounters, following the ICD-10-CM Official Guidelines for Coding and Reporting, Section IV (outpatient services).\n\nYou will receive the clinical note of one encounter. List the ICD-10-CM codes that should be reported for this encounter:\n\n- Code the conditions the clinician evaluated, treated, monitored or took into account in this encounter, including chronic conditions that affected the care given.\n- Code a condition or status only if the clinician's assessment or plan addresses it (usually the ASSESSMENT, PLAN or ASSESSMENT AND PLAN section). A condition only mentioned in the history, past history, review of systems, exam or results, and not taken up in the assessment or plan, is not coded.\n- Code to the highest degree of specificity the note supports: use the full code, with every character the code requires. Never report a category or subcategory that has more specific codes below it.\n- Use a combination code when one ICD-10-CM code classifies two conditions together, or a condition with its complication or manifestation, rather than separate codes. ICD-10-CM presumes the link between conditions joined by \"with\" in the Alphabetic Index, even when the note does not state it, unless the clinician says they are unrelated (Sections I.A.15 and I.B): for example hypertension with heart disease or heart failure (I11), with chronic kidney disease (I12) or with both (I13); diabetes with its complications (E11.2-E11.6); COPD with an acute exacerbation (J44.1). Also report the additional codes the combination code calls for, such as the type of heart failure (I50.-) or the stage of chronic kidney disease (N18.-).\n- Do not code conditions documented as uncertain (\"probable\", \"suspected\", \"rule out\", \"likely\"); code the signs or symptoms instead.\n- Do not code signs or symptoms that are routinely part of a definitive diagnosis that is coded.\n- Do not code conditions that are resolved and no longer affect care, or that belong to family members.\n- Report each code once.\n\nFor each code, give its code (with the dot, e.g. \"E11.9\"), its official description, and the evidence: words copied exactly from the note that support the code.\n",
+    "user_template": "Clinical note of the encounter:\n\n{text}",
+    "output_schema": {
+      "$defs": {
+        "CodedDiagnosis": {
+          "properties": {
+            "code": {
+              "description": "The ICD-10-CM code, with its dot, e.g. \"E11.9\".",
+              "title": "Code",
+              "type": "string"
+            },
+            "description": {
+              "description": "The code's official description.",
+              "title": "Description",
+              "type": "string"
+            },
+            "evidence": {
+              "description": "Words copied exactly from the note that support the code.",
+              "title": "Evidence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "description",
+            "evidence"
+          ],
+          "title": "CodedDiagnosis",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "diagnoses": {
+          "description": "The ICD-10-CM codes to report for this encounter.",
+          "items": {
+            "$ref": "#/$defs/CodedDiagnosis"
+          },
+          "title": "Diagnoses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "diagnoses"
+      ],
+      "title": "CodingAnswer",
+      "type": "object"
+    }
+  },
+  "documents": {
+    "count": 207,
+    "ids_sha256": "5222e64a7c0d068bbbb8b8e5e16a70cb6fd4d3bd66739cbcc0f6fbfb65e22b7c"
+  },
+  "data_files": {
+    "data/processed/aci-bench/train.jsonl": "30b97067b2f17bebd9d97c517fd3c603235844fcc8d702ac51fd2d125a1ceaec",
+    "data/processed/aci-bench/valid.jsonl": "428031c2de07051a39863efee3dc966ed65faff7426ce0bfaed0c06412a5c8ff",
+    "data/processed/aci-bench/test.jsonl": "6e197b826f058fc65033e089d16fbc2d2ebbaf734df244437aca7dcca05b105b"
+  },
+  "repository": {
+    "commit": "ed30cdea9e7f3bb57eec7aa864695689fb5d3388",
+    "dirty": false,
+    "tags": [
+      "frozen-aci-v1"
+    ]
+  },
+  "aatm": {
+    "version": "0.4.0",
+    "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+  },
+  "vocabularies": {
+    "ICD10CM": "ICD10CM FY2027 code descriptions",
+    "ICD10PCS": "ICD10PCS 2027",
+    "SNOMED": "2026-02-01 SNOMED CT International Edition; 2026-03-01 SNOMED CT US Edition; 2026-04-08 SNOMED CT UK Edition"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T18:12:34+00:00",
+      "repository": {
+        "commit": "ed30cdea9e7f3bb57eec7aa864695689fb5d3388",
+        "dirty": false,
+        "tags": [
+          "frozen-aci-v1"
+        ]
+      },
+      "aatm": {
+        "version": "0.4.0",
+        "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+      },
+      "finished_at": "2026-12-08T18:13:42+00:00",
+      "coded": 207,
+      "summary": {
+        "coded": 207,
+        "failed": 0,
+        "remaining": 0
+      }
+    }
+  ]
+}

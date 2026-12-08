@@ -262,3 +262,13 @@ Between the tuned systems on validation:
 - S2 − S1 = +4.8 (−3.7 to +13.4).
 
 None is significant. S0 ranks first here, where S2 ranked first on the tuning sample (S2 − S0 = +4.0). With 20 notes per set, the ranking between S0 and S2 is not settled. The test split (120 notes) decides it.
+
+## Later finding: external causes are coded in the train split only
+
+Found after the final runs (README §3, #17). The gold codes external causes (chapter 20) in every train note with an injury, 13 notes and 24 codes, and in none of the 6 validation or 17 test injury notes.
+
+This corrects two readings above:
+- **The gold isn't inconsistent about external causes.** It is consistent within each split but follows a different convention in train than in validation and test.
+- **The tuning sample comes from train,** so its 6 external-cause codes (3 notes) rewarded coding them. Arm 2C was kept on that basis, but every external-cause code is a false positive on validation and test.
+
+The validation gold already showed it: 0 external-cause codes, where S2's tuned config codes some. A count of gold codes by type per split, which reads no system error, should be part of tuning. The frozen results are unchanged. The effect is reported as a post-hoc sensitivity analysis in #17.

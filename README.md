@@ -75,6 +75,20 @@ Gold codes that are missing from, or invalid in, the vocabulary release used her
 
 The same applies to gold codes that are valid but **non-billable** in this release, meaning a more specific code exists below them. On ACI-BENCH, all 225 gold codes are valid in ICD10CM FY2027, but 5 are non-billable: `R51`, `G35`, `D05.1`, `B17.1` and `Z98.89`. A system that follows the guideline to code to the highest specificity will miss them.
 
+### External-cause codes differ by split
+
+On ACI-BENCH, the gold codes external causes (ICD-10-CM chapter 20, V00–Y99: how, where and during what activity an injury happened) in the train split only:
+
+| Split | Notes with an injury code (S/T) | Of those, with an external-cause code |
+|---|---|---|
+| train | 13 | 13 (24 codes) |
+| valid | 6 | 0 |
+| test | 17 | 0 |
+
+The splits follow different conventions. Both are valid: the official guidelines make external-cause reporting voluntary unless a payer or state requires it (Section I.C.20). Yuan et al. describe the annotation only as double expert coding with arbitration. They give no guidelines and don't say whether the splits were coded alike, and Symphony doesn't mention the difference.
+
+On the test split, every external-cause code a system outputs is a false positive. S1 and S2 code external causes by design (their entity definitions and the shared coding rules), and S0 rarely does. This was found after the final runs, so the frozen results are not changed. The error analysis (§7) adds a post-hoc sensitivity analysis instead: the same scores with chapter-20 codes removed from every system's output. It is labelled as post hoc. The validation split's gold already showed the pattern (0 of 6 injury notes), and a count of gold codes by type before the freeze would have caught it.
+
 ### Vocabulary release
 
 | Vocabulary | Version in `.aatm/omop.db` |
