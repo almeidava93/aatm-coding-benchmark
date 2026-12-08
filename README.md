@@ -115,7 +115,7 @@ The exact model ID, retriever and generation settings are recorded in each run's
 
 These systems are not trained, but prompts, entity definitions and settings still get tuned.
 
-- **Tuning set:** a random sample of the `train` split, used to iterate on prompts, entity definitions and settings: **20 of the 67 ACI-BENCH notes and 30 of the 181 MDACE encounters**. It is drawn once with a fixed seed. Its document IDs are saved in `configs/tuning_sample_<dataset>.txt` *(planned)*, and its size and seed are recorded in the run manifest.
+- **Tuning set:** a random sample of the `train` split, used to iterate on prompts, entity definitions and settings: **20 of the 67 ACI-BENCH notes and 30 of the 181 MDACE encounters**. It is drawn once with a fixed seed. Its document IDs are saved in `configs/tuning_sample_<dataset>.txt`, and its size and seed are recorded in the run manifest.
 - **Validation set:** the whole `val` split (20 ACI-BENCH notes, 60 MDACE encounters). Candidate configurations are compared on it to choose the one to freeze. It is scored, but not inspected document by document, so that it does not turn into a second tuning set.
 - **Test documents are never inspected or scored before the final runs.**
 - **Freeze:** before the final runs, each system's configuration is frozen in a versioned config file, and the commit is tagged.
@@ -233,20 +233,38 @@ Our results can't be compared with these one-to-one:
 
 ---
 
-## 10. Repository layout *(planned)*
+## 10. Repository layout
 
 ```
-configs/          one YAML per system × model × dataset (frozen before test)
-data/             raw and prepared data, git-ignored
-docs/             data card and decisions log
+configs/
+    runs/             one YAML per system × dataset × document set (frozen before test)
+    tuning_sample_*.txt   committed tuning-sample IDs (§5.1)
+data/                 git-ignored
+    raw/, processed/  downloaded and prepared datasets
+    runs/<config>/run<N>/  results.jsonl (per document) and manifest.json
+docs/                 data card and decisions log (planned)
 src/aatm_coding_benchmark/
-    data/         dataset loaders and label normalisation
-    systems/      S0–S2
-    metrics.py    micro/macro P/R/F1, bootstrap, span metrics
-    run.py        runs a config N times and writes results + manifest
-results/          per-run JSONL and summary tables (aggregates only)
+    codes.py          code normalisation (§3)
+    data/             document model, dataset loaders, document selection
+    sampling.py       the tuning sample
+    systems/          S0–S2 (planned), and the oracle/empty sanity systems
+    config.py         run configs
+    runner.py, run.py the run harness and its command line
+    manifest.py       the run manifest (§5.4)
+    metrics.py        micro/macro P/R/F1, category scores, bootstrap
+results/              summary tables, aggregates only (planned)
 tests/
 ```
+
+Per-document results stay under `data/runs/`, which is git-ignored, because they contain evidence spans from the documents. Only aggregate tables go in `results/`.
+
+Run a config with:
+
+```powershell
+uv run python -m aatm_coding_benchmark.run configs/runs/<name>.yaml
+```
+
+Options: `--runs 2 3` runs only those run numbers, `--limit N` runs a smoke test on N documents, and `--concurrency N` overrides the config's concurrency. An interrupted run resumes when the same command is run again. A run whose config, system or documents have changed is refused instead of being mixed with the old results.
 
 ## 11. Reproducing *(planned)*
 
