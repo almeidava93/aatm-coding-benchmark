@@ -4,7 +4,9 @@ This study evaluates [aatm](https://github.com/precisiondata/aatm) on document-l
 
 The question: **given a whole clinical note, how well do aatm pipelines assign the right set of ICD-10-CM (and ICD-10-PCS) codes, at what cost, and how do they compare with the systems reported in that paper?**
 
-> Status: the methodology is defined; the implementation is in progress. Sections marked *(planned)* describe work that has not been built yet.
+> **Status (2026-12-08): the study is complete on ACI-BENCH.** The results are in `results/`: the final runs, the error analysis, the Tabular List audit and the S0 tuning ablation. Sections marked *(planned)* describe work that was not built.
+>
+> **MDACE was prepared but not evaluated.** Its data, inpatient definitions, procedure coding and span metrics are built and tested (§2.2, §5.1, §6.3), but no system was run on it. MIMIC-III text may only go to an LLM endpoint that keeps no data (§2.4). The study's endpoint, the OpenAI API, keeps data, and no endpoint without retention was available for GPT-5.4. Running MDACE with another model would not compare with the ACI-BENCH results.
 
 ---
 
@@ -15,10 +17,10 @@ The question: **given a whole clinical note, how well do aatm pipelines assign t
 | Task | Assign a set of codes to each document | Coding each mention without scoring the document; ranking codes |
 | Code systems | ICD-10-CM (diagnoses); ICD-10-PCS (procedures, MDACE only) | CPT, NHS ICD-10 |
 | Setting | **Full-code**: any valid code in the vocabulary can be predicted (Symphony paper, Tables 3 and 6) | Restricted-code setting (Table 2): optional, see §9 |
-| Datasets | ACI-BENCH, MDACE (public) | NEURO, ED, AMB (proprietary) |
+| Datasets | ACI-BENCH (evaluated); MDACE (prepared, not evaluated: see Status) | NEURO, ED, AMB (proprietary) |
 
-**Primary endpoint:** micro-F1 (×100) for ICD-10-CM on the test splits of ACI-BENCH and MDACE. The same metric on the whole datasets is reported for comparison with published results (§5.1).
-**Secondary endpoints:** ICD-10-PCS micro-F1 on MDACE; evidence-span quality on MDACE; cost and latency per document.
+**Primary endpoint:** micro-F1 (×100) for ICD-10-CM on the test split of ACI-BENCH (and of MDACE, not evaluated). The same metric on the whole datasets is reported for comparison with published results (§5.1).
+**Secondary endpoints:** cost and latency per document; the effect of tuning (§5.1, S0 only). Planned but not evaluated: ICD-10-PCS micro-F1 and evidence-span quality on MDACE.
 
 ---
 
@@ -31,7 +33,7 @@ The question: **given a whole clinical note, how well do aatm pipelines assign t
 - **Assembly:** run `merge_aci_annotations.py` from the labels repo against `aci-bench/data/challenge_data`. It produces `train.jsonl` (67 notes), `valid.jsonl` (20) and `test.jsonl` (120).
 - **Input text:** the clinical note. The dialogue is not used, matching the paper's note-based setting.
 
-### 2.2 MDACE
+### 2.2 MDACE (prepared, not evaluated)
 
 - **Labels and evidence spans:** [solventum-oss/MDACE](https://github.com/solventum-oss/MDACE). This is the repo formerly at `3mcloud/MDACE`, which the paper cites. We use `data/Inpatient/ICD-10/1.0` (302 charts) and the official splits in `splits/Inpatient/MDace-ev-{train,val,test}.csv`.
 - **Notes:** MIMIC-III v1.4 `NOTEEVENTS.csv` from [PhysioNet](https://physionet.org/content/mimiciii/). It requires a credentialed account and the signed data use agreement.
@@ -192,12 +194,19 @@ These systems are not trained, but prompts, entity definitions and settings stil
 
 Both numbers come from the same runs, so reporting both costs nothing extra. The gap between them is reported too. A whole-dataset score clearly above the test score (bootstrap intervals that don't overlap, §6.4) suggests that tuning has inflated it.
 
-**MDACE: no tuning.** The systems are not tuned on MDACE, which tests them on a new setting without per-dataset adjustment and keeps MIMIC text out of the development loop.
+**MDACE: no tuning** (decided, then not run: see Status). The systems are not tuned on MDACE, which tests them on a new setting without per-dataset adjustment and keeps MIMIC text out of the development loop.
 - **Definitions without tuning.** MDACE charts are inpatient, so they need their own definitions and rules: the outpatient ones of ACI-BENCH don't apply (an uncertain diagnosis at discharge, for example, is coded as if established). These are written once from the ICD-10-CM inpatient guidelines (Sections I–III) and the ICD-10-PCS guidelines. They carry over the system designs chosen on ACI-BENCH, such as combination codes. They were reviewed and frozen on 2026-12-08 (`configs/definitions/mdace_inpatient_v1.yaml`, `configs/prompts/coding_rules_inpatient_v1.md`, `configs/prompts/s0_mdace_v1.md`, and S1's task prompt `configs/prompts/s1_choose_inpatient_v1.md`), before any MDACE run and without looking at the MDACE gold, not even counts of gold codes by type. Nothing is changed after seeing MDACE output.
 - **No tuning or validation runs.** The tuning sample and the `val` split are not used to choose anything.
 - **A smoke test** runs each system once on a few train encounters before the final runs. Only failures, timeouts, tokens and cost are read: no scores and no per-document output. It may fix crashes, but not prompts or definitions.
 - **Final runs** go on all 302 encounters, 5 times each. Since no document was used for development, **the whole dataset is the primary MDACE result**; the official test split (61 encounters) is reported alongside.
 - **Comparison with ACI-BENCH.** ACI-BENCH results are tuned and MDACE results are not, so a difference between the datasets mixes the change of setting with the missing tuning.
+
+**Tuning ablation (S0 only, #23).** This measures how much tuning changed S0, using the same protocol as the final runs, 5 runs each. It chooses nothing, so the frozen results stand.
+- **What ran:** the untuned prompt (round 0) and round 1 on the test split, and the untuned prompt on the train and validation splits too.
+- **Whole-dataset score:** the untuned runs are pooled run by run (`aatm_coding_benchmark.pooled`) and compared with the Symphony paper's GPT-5.4 baseline.
+- **Tags:** the configs are tagged `ablation-aci-untuned-v1` and `-v2`.
+- **Results:** `results/aci-bench_ablation_s0.md`.
+- **Not run:** the ablation for S1 and S2.
 
 ### 5.2 Repeated runs
 
@@ -245,7 +254,7 @@ All values are reported ×100. Matching uses exact codes after normalisation (§
 - **Cost and efficiency:** mean tokens, cost (USD) and latency per document.
 - **Vocabulary coverage** of the gold labels (§3).
 
-### 6.3 Evidence spans (MDACE)
+### 6.3 Evidence spans (MDACE: built, not evaluated)
 
 For correctly predicted codes, the predicted evidence spans are compared with MDACE's gold evidence spans, using the measures the paper reports (its Table 7). The paper doesn't define them, so they are defined here, before any MDACE run (`aatm_coding_benchmark.spans`):
 
@@ -310,7 +319,7 @@ Our results can't be compared with these one-to-one:
 
 - The paper does not publish prompts, generation settings, tool definitions or the exact ACI-BENCH subset.
 - Vocabulary releases differ (§3).
-- The choice of LLM endpoints is limited by the data use agreement on MDACE (§2.4).
+- MDACE was not evaluated (see Status), so the paper's MDACE rows have no counterpart here.
 - The paper does not say which split it evaluated on. Our conclusion that it used the whole datasets rests on the match with Table 1 (§2.3). Our whole-dataset results are therefore the ones to compare with this table. Our primary (test-split) results are on a smaller set of documents.
 - In the paper's restricted-code results (Table 2), most baseline numbers were copied from other papers, which may have used their own test splits. Those comparisons may not be on the same documents.
 
