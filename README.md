@@ -99,11 +99,13 @@ For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standar
 
 **Document-level aggregation (S1, S2):** the extractor returns mentions of diagnoses or procedures, each with an exact character span. Each mention is coded. The document's prediction is the set of distinct codes. Mentions the coder returns no code for are dropped. The span behind each code is kept as evidence (§6.3).
 
-**Models.** Each system runs with:
-- one model comparable to the paper (GPT-5.4), and
-- at least one low-cost model (e.g. `gpt-5-mini`), to describe the cost–accuracy trade-off.
+**Model.** Every system uses **GPT-5.4** through the OpenAI API, the model of the paper's strongest no-tools baseline. Within S1 and S2 the same model does both extraction and coding. Holding the model fixed means the systems differ only in their pipeline.
 
-The exact model IDs, providers and generation settings are recorded in each run's config.
+**Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally.
+
+The exact model ID, retriever and generation settings are recorded in each run's config.
+
+**Budget.** Before any final run, each system runs once on the tuning sample (§5.1) to measure tokens and cost per document. The cost of the final runs is estimated from those figures and approved before they start.
 
 ---
 
