@@ -9,7 +9,8 @@ there is none.
 Each mention goes to the agent as an `aatm.concept_search.CodingContext`:
 
 - ``text``: the mention;
-- ``related``: the diagnosis's details, or the injury a cause of injury led to;
+- ``related``: the diagnosis's details and the conditions coded together with it,
+  or the injury a cause of injury led to;
 - ``sentence``: the line of the note;
 - ``target``: the kind of code wanted, as S1's user message states it.
 
@@ -60,6 +61,8 @@ def context_of(text: str, mention: Mention) -> Any:
         related["details"] = "; ".join(mention.details)
     if mention.injury:
         related["injury it caused"] = mention.injury
+    if mention.coded_with:
+        related["coded together with"] = "; ".join(mention.coded_with)
     return CodingContext(
         text=mention.text,
         related=related,

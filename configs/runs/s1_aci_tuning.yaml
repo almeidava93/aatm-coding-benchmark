@@ -11,7 +11,7 @@ options:
   # (README §4).
   rules: configs/prompts/coding_rules_v1.md
   top_k: 30
-runs: 1
+runs: 5
 # USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
 # Cached input ($0.25/M) is not distinguished: the cost is an upper bound.
 prices:

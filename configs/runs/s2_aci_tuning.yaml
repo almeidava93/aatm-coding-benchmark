@@ -13,7 +13,7 @@ options:
   # aatm's AgenticCoder defaults: tool calls per mention, results per search.
   max_tool_calls: 8
   top_k: 10
-runs: 1
+runs: 5
 # USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
 # Cached input ($0.25/M) is not distinguished: the cost is an upper bound.
 prices:

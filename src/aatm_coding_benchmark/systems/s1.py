@@ -47,6 +47,12 @@ DIAGNOSIS = "encounter_diagnosis"
 DETAIL = "diagnosis_detail"
 CAUSE = "cause_of_injury"
 STATUS = "health_status"
+# A condition ICD-10-CM codes together with its parent diagnosis (diagnoses_v4).
+CODED_WITH = "coded_with"
+# Causes split by kind (diagnoses_v3): each is coded on its own.
+INJURY_MECHANISM = "injury_mechanism"
+INJURY_PLACE = "injury_place"
+INJURY_ACTIVITY = "injury_activity"
 
 DEFAULT_TOP_K = 30
 
@@ -59,10 +65,17 @@ Line of the note: {line}
 Candidate ICD-10-CM codes:
 {candidates}"""
 
+CAUSE_LABELS = {
+    CAUSE: "cause of an injury (external cause)",
+    INJURY_MECHANISM: "how an injury happened (external cause)",
+    INJURY_PLACE: "place where an injury happened (external cause, place of occurrence)",
+    INJURY_ACTIVITY: "activity during which an injury happened (external cause, activity)",
+}
+
 KIND_LABELS = {
     DIAGNOSIS: "diagnosis addressed at this encounter",
-    CAUSE: "cause of an injury (external cause)",
     STATUS: "health status or history",
+    **CAUSE_LABELS,
 }
 
 
@@ -75,10 +88,12 @@ class Mention(BaseModel):
     end: int
     details: list[str] = Field(default_factory=list)
     injury: str | None = None
+    coded_with: list[str] = Field(default_factory=list)
+    """Conditions ICD-10-CM codes together with this one, in a combination code."""
 
     @property
     def query(self) -> str:
-        return " ".join([self.text, *self.details])
+        return " ".join([self.text, *self.details, *self.coded_with])
 
 
 class Candidate(BaseModel):
@@ -117,6 +132,7 @@ def mentions_from_records(records: Sequence[Any]) -> tuple[list[Mention], list[d
                 dropped.append({"text": record.text, "certainty": certainty})
                 continue
             details = [child.text for child in record.children.get(DETAIL, [])]
+            coded_with = [c.text for c in record.children.get(CODED_WITH, [])]
             mentions.append(
                 Mention(
                     kind=DIAGNOSIS,
@@ -124,18 +140,20 @@ def mentions_from_records(records: Sequence[Any]) -> tuple[list[Mention], list[d
                     begin=record.start,
                     end=record.end,
                     details=details,
+                    coded_with=coded_with,
                 )
             )
-            for cause in record.children.get(CAUSE, []):
-                mentions.append(
-                    Mention(
-                        kind=CAUSE,
-                        text=cause.text,
-                        begin=cause.start,
-                        end=cause.end,
-                        injury=record.text,
+            for cause_key in CAUSE_LABELS:
+                for cause in record.children.get(cause_key, []):
+                    mentions.append(
+                        Mention(
+                            kind=cause_key,
+                            text=cause.text,
+                            begin=cause.start,
+                            end=cause.end,
+                            injury=record.text,
+                        )
                     )
-                )
     return mentions, dropped
 
 
@@ -152,6 +170,8 @@ def render_user(mention: Mention, line: str, candidates: Sequence[Candidate]) ->
         context.append("Details stated elsewhere: " + "; ".join(mention.details))
     if mention.injury:
         context.append(f"Injury it caused: {mention.injury}")
+    if mention.coded_with:
+        context.append("Coded together with: " + "; ".join(mention.coded_with))
     return USER_TEMPLATE.format(
         kind=KIND_LABELS[mention.kind],
         text=mention.text,

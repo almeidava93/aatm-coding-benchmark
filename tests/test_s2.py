@@ -8,7 +8,7 @@ import pytest
 from aatm.concept_search import CodingContext, ConceptSearchAgent
 from test_s1 import DOCUMENT, INDEX, NOTE, RECORDS, fake_extractor
 
-from aatm_coding_benchmark.systems.s1 import mentions_from_records
+from aatm_coding_benchmark.systems.s1 import Mention, mentions_from_records
 from aatm_coding_benchmark.systems.s2 import (
     S2System,
     context_of,
@@ -56,6 +56,19 @@ def run_s2(answers: dict[str, Any]) -> tuple[Any, FakeAgent]:
     agent = FakeAgent(answers)
     system = S2System(fake_extractor, agent, INDEX, {})
     return asyncio.run(system.code(DOCUMENT)), agent
+
+
+def test_context_carries_the_conditions_coded_together() -> None:
+    mention = Mention(
+        kind="encounter_diagnosis",
+        text="Right ankle sprain",
+        begin=NOTE.index("Right ankle sprain"),
+        end=NOTE.index("Right ankle sprain") + 18,
+        coded_with=["gout", "kidney transplant"],
+    )
+    assert context_of(NOTE, mention).related == {
+        "coded together with": "gout; kidney transplant"
+    }
 
 
 def test_context_of_a_diagnosis_and_a_cause() -> None:

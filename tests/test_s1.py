@@ -127,6 +127,44 @@ def test_mentions_from_records() -> None:
     assert dropped == [{"text": "Possible gout", "certainty": "uncertain"}]
 
 
+def test_split_causes_are_each_coded_with_their_kind() -> None:
+    note_records = [
+        Record(
+            "encounter_diagnosis",
+            "Right ankle sprain",
+            {"certainty": "confirmed"},
+            {
+                "injury_mechanism": [Record("injury_mechanism", "slipped on ice")],
+                "injury_activity": [Record("injury_activity", "yesterday")],
+            },
+        )
+    ]
+    mentions, _ = mentions_from_records(note_records)
+    assert [(m.kind, m.text, m.injury) for m in mentions] == [
+        ("encounter_diagnosis", "Right ankle sprain", None),
+        ("injury_mechanism", "slipped on ice", "Right ankle sprain"),
+        ("injury_activity", "yesterday", "Right ankle sprain"),
+    ]
+    user = render_user(mentions[2], "line", [])
+    assert "Kind of mention: activity during which an injury happened" in user
+
+
+def test_conditions_coded_together_reach_the_query_and_the_model() -> None:
+    note_records = [
+        Record(
+            "encounter_diagnosis",
+            "Right ankle sprain",
+            {"certainty": "confirmed"},
+            {"coded_with": [Record("coded_with", "Possible gout")]},
+        )
+    ]
+    (mention,), _ = mentions_from_records(note_records)
+    assert mention.coded_with == ["Possible gout"]
+    assert mention.query == "Right ankle sprain Possible gout"
+    user = render_user(mention, "line", [])
+    assert "Coded together with: Possible gout" in user
+
+
 def test_line_of() -> None:
     begin, end = span("Right ankle sprain")
     assert line_of(NOTE, begin, end).startswith("ASSESSMENT: Right ankle sprain.")
