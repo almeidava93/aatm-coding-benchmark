@@ -7,5 +7,5 @@ __pycache__/
 vocabularies/
 *.zip
 .env
-data/
-physionet.org/
+/data/
+/physionet.org/
