@@ -226,3 +226,39 @@ Targets (runs out of 5, round 1 → round 3):
 **Verdict: round 3 is kept for S1 and S2.** The tuned candidates are S0 2D (58.0), S1 round 3 (54.3) and S2 round 3 (62.0). Between systems, S2 − S0 = +4.0 (−8.4 to +17.7) and S2 − S1 = +7.7 (−1.1 to +19.4), neither significant on 20 notes.
 
 **Spend:** about $41 of the $50: round 0 $7.64, round 1 $6.81, round 2 $18.97 (2A included), round 3 $7.71. The optional round 4 (S1 top_k 50, S2 max_tool_calls 12) would cost about $8 for S1 and S2 alone, so it is left out.
+
+## Validation selection (#14)
+
+Fixed before any validation score was seen (2026-12-08).
+
+- **Candidates:** for each system, round 1 and the tuned config (S0 2D; S1 and S2 round 3), as `configs/runs/s*_aci_valid_r1.yaml` and `s*_aci_valid_tuned.yaml`. Each is its tuning config with `documents: valid`, and runs 5 times on the whole validation split (20 notes).
+- **Rule:** for each system, the candidate with the higher mean micro-F1 over its 5 runs is frozen. Both candidates' scores and the paired bootstrap of their difference are recorded, whatever the outcome.
+- **Discipline (README §5.1):** only aggregate scores are read. Validation errors are not inspected document by document.
+- **Estimated cost:** about $15, from the tuning sample's per-note costs.
+
+### Validation results
+
+All 30 runs coded the 20 notes with no failure, for about $14.10. Only the aggregate scores below were read.
+
+| Config | P | R | F1 (mean ± SD) | F1 95% CI | Category F1 | Macro-F1 | Cost per note |
+|---|---|---|---|---|---|---|---|
+| S0 round 1 | 61.8 | 79.5 | 69.5 ± 3.6 | 53.5–82.9 | 81.0 | 74.8 | $0.0044 |
+| **S0 tuned (2D)** | 67.4 | 81.1 | **73.5 ± 2.5** | 59.2–85.1 | 84.9 | 76.6 | $0.0048 |
+| S1 round 1 | 63.0 | 61.1 | 62.0 ± 4.5 | 45.4–76.5 | 77.0 | 54.7 | $0.0171 |
+| **S1 tuned (round 3)** | 63.8 | 64.7 | **64.2 ± 1.9** | 48.9–76.6 | 78.6 | 59.4 | $0.0195 |
+| S2 round 1 | 61.4 | 72.6 | 66.5 ± 1.5 | 51.3–79.1 | 77.4 | 68.2 | $0.0463 |
+| **S2 tuned (round 3)** | 65.3 | 73.2 | **69.0 ± 2.9** | 54.1–81.0 | 77.5 | 68.3 | $0.0490 |
+
+Tuned − round 1, paired bootstrap:
+- S0: +4.0 (−1.4 to +10.0);
+- S1: +2.2 (−5.3 to +9.4);
+- S2: +2.5 (−2.0 to +7.9).
+
+**Selection, by the rule above: the tuned config for all three systems.** None of the three gains is significant on 20 notes, but all three point the same way as on the tuning sample, with higher precision and recall in each.
+
+Between the tuned systems on validation:
+- S0 − S2 = +4.5 (−3.0 to +12.0);
+- S0 − S1 = +9.3 (−1.6 to +20.9);
+- S2 − S1 = +4.8 (−3.7 to +13.4).
+
+None is significant. S0 ranks first here, where S2 ranked first on the tuning sample (S2 − S0 = +4.0). With 20 notes per set, the ranking between S0 and S2 is not settled. The test split (120 notes) decides it.
