@@ -7,6 +7,7 @@ requires-python = ">=3.11"
 dependencies = [
     "aatm[pgvector] @ git+https://github.com/precisiondata/aatm.git@0289e1342ec56317efa835c1ac90d340a9db3b91",
     "mypy>=2.4.1",
+    "numpy>=2",
     "pydantic>=2",
     "pytest>=9.2.0",
     "ruff>=0.17.6",

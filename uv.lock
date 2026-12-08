@@ -67,6 +67,8 @@ source = { editable = "." }
 dependencies = [
     { name = "aatm", extra = ["pgvector"] },
     { name = "mypy" },
+    { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
+    { name = "numpy", version = "2.5.5", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "pydantic" },
     { name = "pytest" },
     { name = "ruff" },
@@ -76,6 +78,7 @@ dependencies = [
 requires-dist = [
     { name = "aatm", extras = ["pgvector"], git = "https://github.com/precisiondata/aatm.git?rev=0289e1342ec56317efa835c1ac90d340a9db3b91" },
     { name = "mypy", specifier = ">=2.4.1" },
+    { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2" },
     { name = "pytest", specifier = ">=9.2.0" },
     { name = "ruff", specifier = ">=0.17.6" },
