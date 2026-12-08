@@ -294,6 +294,7 @@ src/aatm_coding_benchmark/
     runner.py, run.py the run harness and its command line
     manifest.py       the run manifest (§5.4)
     metrics.py        micro/macro P/R/F1, category scores, bootstrap
+    report.py         the result tables of §6 and §8, from the runs
 results/              summary tables, aggregates only (planned)
 tests/
 ```
