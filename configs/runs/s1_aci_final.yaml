@@ -1,0 +1,26 @@
+# FROZEN (#15, README §5.1): the config selected on the validation split (#14),
+# identical to s1_aci_tuning_r3.yaml but run on all 207 notes. The test split (120 notes,
+# primary) and the whole dataset are scored from the same runs. Do not edit:
+# any change needs a new tag and new final runs.
+system: s1
+# Tuning round 3 (docs/tuning_log.md): round 1 plus the kept arms 2C (external causes
+# split into how, where and activity) and 2D (general combination codes).
+dataset: aci-bench
+documents: all
+model: openai/gpt-5.4-2026-03-05
+# No settings: the provider's defaults (temperature, reasoning effort), README §4.
+retriever: embeddinggemma-300M
+options:
+  definitions: configs/definitions/diagnoses_v5.yaml
+  prompt: configs/prompts/s1_choose_v2.md
+  # The coding rules S2 gets too, so the systems differ only in their pipeline
+  # (README §4).
+  rules: configs/prompts/coding_rules_v2d.md
+  top_k: 30
+runs: 5
+# USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
+# Cached input ($0.25/M) is not distinguished: the cost is an upper bound.
+prices:
+  openai/gpt-5.4-2026-03-05:
+    input: 2.50
+    output: 15.00
