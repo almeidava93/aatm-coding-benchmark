@@ -11,9 +11,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from aatm_coding_benchmark.paths import REPO_ROOT
+from aatm_coding_benchmark.paths import REPO_ROOT, VOCABULARY_DB
 
-VOCABULARY_DB = REPO_ROOT / ".aatm" / "omop.db"
 VOCABULARIES = ("ICD10CM", "ICD10PCS", "SNOMED")
 
 

@@ -13,3 +13,6 @@ CONFIGS_DIR = REPO_ROOT / "configs"
 DATA_DIR = Path(os.environ.get("AATM_BENCHMARK_DATA_DIR", REPO_ROOT / "data"))
 RAW_DIR = DATA_DIR / "raw"
 PROCESSED_DIR = DATA_DIR / "processed"
+
+VOCABULARY_DB = REPO_ROOT / ".aatm" / "omop.db"
+"""The OMOP vocabulary database built by ``aatm init``."""

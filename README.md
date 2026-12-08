@@ -73,6 +73,8 @@ Gold and predicted codes go through the same function before scoring:
 
 Gold codes that are missing from, or invalid in, the vocabulary release used here are **kept in the gold set** and reported separately as a *vocabulary coverage* rate. They put a ceiling on achievable recall, and that ceiling is stated with the results. They are not removed.
 
+The same applies to gold codes that are valid but **non-billable** in this release, meaning a more specific code exists below them. On ACI-BENCH, all 225 gold codes are valid in ICD10CM FY2027, but 5 are non-billable: `R51`, `G35`, `D05.1`, `B17.1` and `Z98.89`. A system that follows the guideline to code to the highest specificity will miss them.
+
 ### Vocabulary release
 
 | Vocabulary | Version in `.aatm/omop.db` |
@@ -100,6 +102,8 @@ For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standar
 **Document-level aggregation (S1, S2):** the extractor returns mentions of diagnoses or procedures, each with an exact character span. Each mention is coded. The document's prediction is the set of distinct codes. Mentions the coder returns no code for are dropped. The span behind each code is kept as evidence (§6.3).
 
 **Model.** Every system uses **GPT-5.4** through the OpenAI API, the model of the paper's strongest no-tools baseline. Within S1 and S2 the same model does both extraction and coding. Holding the model fixed means the systems differ only in their pipeline.
+
+**Generation settings.** No temperature or reasoning effort is set, so the provider's defaults apply, the same for every system. The paper doesn't report its settings.
 
 **Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally.
 

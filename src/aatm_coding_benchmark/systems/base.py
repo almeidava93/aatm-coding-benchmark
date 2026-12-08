@@ -104,6 +104,7 @@ def build_system(config: "RunConfig") -> System:
 
     Raises:
         KeyError: if no system is registered under that name.
+        CachingError: if the system holds a result cache (README §5.2).
     """
     import aatm_coding_benchmark.systems  # noqa: F401  (registers the built-in systems)
 
@@ -113,4 +114,46 @@ def build_system(config: "RunConfig") -> System:
         raise KeyError(
             f"Unknown system {config.system!r}; registered: {sorted(SYSTEMS)}"
         ) from None
-    return factory(config)
+    system = factory(config)
+    check_no_cache(system)
+    return system
+
+
+class CachingError(RuntimeError):
+    """A system reuses coding results, which would make repeated runs identical."""
+
+
+def check_no_cache(system: object, max_depth: int = 6) -> None:
+    """Raise `CachingError` if `system` or any of its components is an aatm cache.
+
+    Walks attributes, and the items of lists, tuples, sets and dicts, down to
+    `max_depth` levels. The source code is also checked by a test
+    (``tests/test_no_cache.py``); this check catches caches that are built
+    indirectly, e.g. by a factory in another library.
+    """
+    from aatm.omop.cache import CachedCoder, CodingCache
+
+    seen: set[int] = set()
+
+    def walk(obj: object, path: str, depth: int) -> None:
+        if id(obj) in seen or depth > max_depth:
+            return
+        seen.add(id(obj))
+        if isinstance(obj, (CachedCoder, CodingCache)):
+            raise CachingError(
+                f"{path} is a {type(obj).__name__}: repeated runs must not reuse "
+                "results (README §5.2)"
+            )
+        if isinstance(obj, (str, bytes, int, float, bool, type(None))):
+            return
+        if isinstance(obj, dict):
+            for key, value in obj.items():
+                walk(value, f"{path}[{key!r}]", depth + 1)
+        elif isinstance(obj, (list, tuple, set, frozenset)):
+            for i, item in enumerate(obj):
+                walk(item, f"{path}[{i}]", depth + 1)
+        elif hasattr(obj, "__dict__"):
+            for name, value in vars(obj).items():
+                walk(value, f"{path}.{name}", depth + 1)
+
+    walk(system, type(system).__name__, 0)
