@@ -56,7 +56,7 @@ class RunConfig(BaseModel):
 
     name: str
     system: str
-    dataset: Literal["aci-bench"]
+    dataset: Literal["aci-bench", "mdace"]
     documents: DocumentSet
     model: str | None = None
     settings: dict[str, Any] = {}

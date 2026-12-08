@@ -35,7 +35,11 @@ The question: **given a whole clinical note, how well do aatm pipelines assign t
 
 - **Labels and evidence spans:** [solventum-oss/MDACE](https://github.com/solventum-oss/MDACE). This is the repo formerly at `3mcloud/MDACE`, which the paper cites. We use `data/Inpatient/ICD-10/1.0` (302 charts) and the official splits in `splits/Inpatient/MDace-ev-{train,val,test}.csv`.
 - **Notes:** MIMIC-III v1.4 `NOTEEVENTS.csv` from [PhysioNet](https://physionet.org/content/mimiciii/). It requires a credentialed account and the signed data use agreement.
-- **Assembly:** run `inject-note-text.py` from the MDACE repo. Then, following the Symphony paper, **concatenate all notes of an encounter into one document**, in chart order, separated by a header that gives each note's category.
+- **Assembly:** `python -m aatm_coding_benchmark.data.mdace` reads `data/raw/mdace/` and `data/raw/mimic-iii/NOTEEVENTS.csv.gz` and writes `data/processed/mdace/{train,val,test}.jsonl`. It does what MDACE's `inject-note-text.py` does, matching each note by `ROW_ID`, without rewriting the MDACE files. Following the Symphony paper, it then **concatenates all annotated notes of an encounter into one document**:
+  - in chart order: by `CHARTTIME`, or for notes with a date and no time (such as discharge summaries) at the end of their `CHARTDATE`, then by `ROW_ID`;
+  - each note under a header line `=== <category> (<description>) ===`;
+  - with evidence offsets moved into the concatenated text.
+- **Prepared data:** it matches Table 1 exactly (§2.3). 183 of the 302 encounters have a single annotated note; the largest has 8. The median document is about 14,000 characters, and the longest about 79,000.
 
 ### 2.3 Expected sizes (sanity check)
 
@@ -47,7 +51,7 @@ The prepared data must reproduce Table 1 of the paper before any model is run. W
 | | valid | 20 | 31 | — |
 | | test | 120 | 132 | — |
 | | **all** | **207** | **225** | — |
-| MDACE | train | 181 | 684 | — |
+| MDACE | train | 181 | 684 | 87 |
 | | val | 60 | 296 | 31 |
 | | test | 61 | 320 | 43 |
 | | **all** | **302** | **904** | **118** |

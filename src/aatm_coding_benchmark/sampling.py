@@ -7,6 +7,7 @@ so a change in the order of a data file cannot change the sample.
 Draw it with::
 
     uv run python -m aatm_coding_benchmark.sampling aci-bench
+    uv run python -m aatm_coding_benchmark.sampling mdace
 """
 
 import argparse
@@ -69,7 +70,7 @@ def load_tuning_sample(dataset: str, configs_dir: Path = CONFIGS_DIR) -> list[st
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("dataset", choices=["aci-bench"])
+    parser.add_argument("dataset", choices=sorted(SAMPLE_SIZES))
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 
@@ -77,9 +78,10 @@ def main() -> None:
     if path.exists() and not args.overwrite:
         parser.error(f"{path} exists. The sample is drawn once; see README §5.1.")
 
-    from aatm_coding_benchmark.data import load_aci
+    from aatm_coding_benchmark.data import load_aci, load_mdace
 
-    train_ids = [doc.doc_id for doc in load_aci("train")]
+    load = load_aci if args.dataset == "aci-bench" else load_mdace
+    train_ids = [doc.doc_id for doc in load("train")]
     sample = draw_sample(train_ids, SAMPLE_SIZES[args.dataset])
     save_sample(
         path,
