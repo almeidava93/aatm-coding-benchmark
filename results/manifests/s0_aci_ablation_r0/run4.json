@@ -1,0 +1,118 @@
+{
+  "config": {
+    "name": "s0_aci_ablation_r0",
+    "system": "s0",
+    "dataset": "aci-bench",
+    "documents": "test",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "retriever": null,
+    "options": {
+      "prompt": "configs/prompts/s0_v1.md"
+    }
+  },
+  "config_hash": "5bc0d6d0906d99ebb9276efb1076011623bb96b6fb28b130c2545e344fc5d574",
+  "run": 4,
+  "system": {
+    "system": "s0",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "prompt_file": "configs/prompts/s0_v1.md",
+    "prompt_sha256": "c3de48e9a6bf4e671297a20c3471ef9bf57d95a74703b6958404ae7df08d1c1c",
+    "prompt": "You are a certified professional medical coder. You assign ICD-10-CM diagnosis codes to outpatient encounters, following the ICD-10-CM Official Guidelines for Coding and Reporting, Section IV (outpatient services).\n\nYou will receive the clinical note of one encounter. List the ICD-10-CM codes that should be reported for this encounter:\n\n- Code the conditions the clinician evaluated, treated, monitored or took into account in this encounter, including chronic conditions that affected the care given.\n- Code to the highest degree of specificity the note supports: use the full code, with every character the code requires. Never report a category or subcategory that has more specific codes below it.\n- Do not code conditions documented as uncertain (\"probable\", \"suspected\", \"rule out\", \"likely\"); code the signs or symptoms instead.\n- Do not code signs or symptoms that are routinely part of a definitive diagnosis that is coded.\n- Do not code conditions that are resolved and no longer affect care, or that belong to family members.\n- Report each code once.\n\nFor each code, give its code (with the dot, e.g. \"E11.9\"), its official description, and the evidence: words copied exactly from the note that support the code.\n",
+    "user_template": "Clinical note of the encounter:\n\n{text}",
+    "output_schema": {
+      "$defs": {
+        "CodedDiagnosis": {
+          "properties": {
+            "code": {
+              "description": "The ICD-10-CM code, with its dot, e.g. \"E11.9\".",
+              "title": "Code",
+              "type": "string"
+            },
+            "description": {
+              "description": "The code's official description.",
+              "title": "Description",
+              "type": "string"
+            },
+            "evidence": {
+              "description": "Words copied exactly from the note that support the code.",
+              "title": "Evidence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "description",
+            "evidence"
+          ],
+          "title": "CodedDiagnosis",
+          "type": "object"
+        }
+      },
+      "properties": {
+        "diagnoses": {
+          "description": "The ICD-10-CM codes to report for this encounter.",
+          "items": {
+            "$ref": "#/$defs/CodedDiagnosis"
+          },
+          "title": "Diagnoses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "diagnoses"
+      ],
+      "title": "CodingAnswer",
+      "type": "object"
+    }
+  },
+  "documents": {
+    "count": 120,
+    "ids_sha256": "27e91605fda38c5d72cd2666b6f63eacc25d5a4b385b736b8903b3fdc92348b0"
+  },
+  "data_files": {
+    "data/processed/aci-bench/test.jsonl": "6e197b826f058fc65033e089d16fbc2d2ebbaf734df244437aca7dcca05b105b"
+  },
+  "repository": {
+    "commit": "ec1942a9a2f580a7dfa0c1c39005f02cb2be894b",
+    "dirty": false,
+    "tags": [
+      "ablation-aci-untuned-v1"
+    ]
+  },
+  "aatm": {
+    "version": "0.4.0",
+    "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+  },
+  "vocabularies": {
+    "ICD10CM": "ICD10CM FY2027 code descriptions",
+    "ICD10PCS": "ICD10PCS 2027",
+    "SNOMED": "2026-02-01 SNOMED CT International Edition; 2026-03-01 SNOMED CT US Edition; 2026-04-08 SNOMED CT UK Edition"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T21:25:42+00:00",
+      "repository": {
+        "commit": "ec1942a9a2f580a7dfa0c1c39005f02cb2be894b",
+        "dirty": false,
+        "tags": [
+          "ablation-aci-untuned-v1"
+        ]
+      },
+      "aatm": {
+        "version": "0.4.0",
+        "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+      },
+      "finished_at": "2026-12-08T21:26:26+00:00",
+      "coded": 120,
+      "summary": {
+        "coded": 120,
+        "failed": 0,
+        "remaining": 0
+      }
+    }
+  ]
+}
