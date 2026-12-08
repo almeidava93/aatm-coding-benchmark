@@ -89,12 +89,15 @@ The gold labels were assigned with older ICD-10-CM releases. Codes that were del
 
 ## 4. Systems under test
 
-All systems use `aatm.llm`, so prompts, models and usage accounting are handled the same way everywhere. aatm is pinned to commit [`0289e13`](https://github.com/precisiondata/aatm/commit/0289e1342ec56317efa835c1ac90d340a9db3b91), which adds coding to classification vocabularies ([precisiondata/aatm#121](https://github.com/precisiondata/aatm/issues/121), [precisiondata/aatm#122](https://github.com/precisiondata/aatm/pull/122)).
+All systems use `aatm.llm`, so prompts, models and usage accounting are handled the same way everywhere. aatm is pinned to commit [`fadc216`](https://github.com/precisiondata/aatm/commit/fadc216b5dd8321198239d3c2019ce3064014886). That commit:
+- codes to classification vocabularies ([precisiondata/aatm#121](https://github.com/precisiondata/aatm/issues/121));
+- indexes every vocabulary's own names with a vocabulary filter ([precisiondata/aatm#123](https://github.com/precisiondata/aatm/issues/123));
+- embeds names and queries with EmbeddingGemma's document and query prompts ([precisiondata/aatm#125](https://github.com/precisiondata/aatm/issues/125)).
 
 | ID | System | Pipeline |
 |---|---|---|
 | **S0** | Direct LLM | The model reads the document and returns ICD-10-CM codes. No retrieval and no tools. This corresponds to the paper's "no tools" baselines. Predicted codes not in the vocabulary count as false positives. |
-| **S1** | Retrieval pipeline | aatm extractor → `TerminologyMapper` (embedding retrieval + default selector) → SNOMED concept → ICD-10-CM through the reverse of "Maps to". Measures retrieval without an agent. |
+| **S1** | Retrieval pipeline | aatm extractor → embedding search among ICD-10-CM names (top 30) → one LLM call per mention chooses a candidate or none. Searches ICD-10-CM directly like S2, but without an agent: one search and one choice, with no reformulation. |
 | **S2** | Agentic, direct to the classification vocabulary | aatm extractor → `AgenticCoder(..., standard=False)` with `vocabularies=["ICD10CM"]`. **The main system.** |
 
 For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standard in OMOP.
@@ -105,7 +108,16 @@ For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standar
 
 **Generation settings.** No temperature or reasoning effort is set, so the provider's defaults apply, the same for every system. The paper doesn't report its settings.
 
-**Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally.
+**S1 in detail.**
+- The extractor returns the encounter's diagnoses, each with its details and causes of injury, and health statuses. Its entity definitions are in `configs/definitions/diagnoses_v1.yaml`. Uncertain diagnoses are not coded (outpatient guidelines, Section IV.H).
+- Each mention is searched among ICD-10-CM names only:
+  - a diagnosis, together with its details;
+  - a cause of injury, on its own;
+  - a health status, on its own.
+- For each mention, the model sees the mention, its line of the note and the candidates (prompt: `configs/prompts/s1_choose_v1.md`). It returns one code or null. A code that was not among the candidates is rejected. Non-billable codes are kept and labelled, as in S0.
+- Each mention yields at most one code. A mention that needs several codes is only partly coded, for example a combination code that needs an additional code, or an injury's external cause, activity and place.
+
+**Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally. The index must record EmbeddingGemma's prompts and the vocabulary of each name. S1 refuses an index that records neither; `aatm init` rebuilds it with *Overwrite*.
 
 The exact model ID, retriever and generation settings are recorded in each run's config.
 
