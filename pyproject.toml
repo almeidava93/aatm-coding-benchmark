@@ -5,7 +5,7 @@ description = "Benchmarking aatm on document-level ICD-10 coding (ACI-BENCH, MDA
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "aatm[pgvector] @ git+https://github.com/precisiondata/aatm.git@fadc216b5dd8321198239d3c2019ce3064014886",
+    "aatm[pgvector] @ git+https://github.com/precisiondata/aatm.git@a2346c43ddf3f0061b331b61e63862087fe4cbf3",
     "mypy>=2.4.1",
     "numpy>=2",
     "pydantic>=2",

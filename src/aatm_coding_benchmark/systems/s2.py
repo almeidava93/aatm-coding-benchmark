@@ -19,7 +19,6 @@ pipeline. Every code the agent finishes with is output, whatever its confidence;
 the confidence is kept as the code's ``confidence`` and in the details.
 """
 
-import inspect
 from typing import Any
 
 from aatm.llm import LLMSettings
@@ -50,10 +49,6 @@ from aatm_coding_benchmark.vocabulary import CodeIndex, load_code_index
 
 DEFAULT_MAX_TOOL_CALLS = 8
 DEFAULT_TOP_K = 10
-
-
-class RulesNotSupportedError(RuntimeError):
-    """The pinned aatm cannot give the agent the coding rules."""
 
 
 def context_of(text: str, mention: Mention) -> Any:
@@ -159,15 +154,6 @@ def make_coder(
     """aatm's `AgenticCoder` for ICD-10-CM, given the coding rules as instructions."""
     from aatm.omop import AgenticCoder
 
-    kwargs: dict[str, Any] = {}
-    if rules is not None:
-        if "instructions" not in inspect.signature(AgenticCoder).parameters:
-            raise RulesNotSupportedError(
-                "The pinned aatm's AgenticCoder takes no instructions, so S2 cannot "
-                "get the coding rules S1 gets (precisiondata/aatm#127). Pin an aatm "
-                "with it, or leave options.rules out for a smoke test."
-            )
-        kwargs["instructions"] = rules
     return AgenticCoder(
         model,
         retriever=retriever,
@@ -175,27 +161,27 @@ def make_coder(
         top_k=top_k,
         settings=settings,
         standard=False,
-        **kwargs,
+        instructions=rules,
     )
 
 
 def describe_agent(agent: Any) -> dict[str, Any]:
-    """The agent's class, tools and the prompt it searches source vocabularies with.
+    """The agent's class, budget, tools and the exact system prompt of S2's searches.
 
-    The prompt is aatm's, fixed by the pinned commit; it is recorded so that a change
-    of pin that changes it shows in the run's identity.
+    The system prompt is aatm's text for source vocabularies, with the coding rules
+    appended as task instructions; recording it shows a change of either in the run's
+    identity. The rest of the agent's behaviour is fixed by the pinned aatm commit,
+    which the run manifest records.
     """
-    from aatm.concept_search import agent as agent_module
-
     cls = type(agent)
+    system_prompt = agent.system_prompt(None, VOCABULARIES, standard=False)
     return {
         "class": f"{cls.__module__}.{cls.__qualname__}",
         "max_tool_calls": agent.max_tool_calls,
         "top_k": agent.top_k,
         "actions": list(agent.tools.actions),
-        "instructions": getattr(agent, "instructions", None),
-        "system_prompt_sha256": sha256(agent_module.SOURCE_SYSTEM_PROMPT),
-        "action_help_sha256": sha256(repr(sorted(agent_module.ACTION_HELP.items()))),
+        "system_prompt_sha256": sha256(system_prompt),
+        "system_prompt": system_prompt,
     }
 
 

@@ -28,7 +28,7 @@ resolution-markers = [
 [[package]]
 name = "aatm"
 version = "0.4.0"
-source = { git = "https://github.com/precisiondata/aatm.git?rev=fadc216b5dd8321198239d3c2019ce3064014886#fadc216b5dd8321198239d3c2019ce3064014886" }
+source = { git = "https://github.com/precisiondata/aatm.git?rev=a2346c43ddf3f0061b331b61e63862087fe4cbf3#a2346c43ddf3f0061b331b61e63862087fe4cbf3" }
 dependencies = [
     { name = "chromadb" },
     { name = "datasets" },
@@ -82,7 +82,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aatm", extras = ["pgvector"], git = "https://github.com/precisiondata/aatm.git?rev=fadc216b5dd8321198239d3c2019ce3064014886" },
+    { name = "aatm", extras = ["pgvector"], git = "https://github.com/precisiondata/aatm.git?rev=a2346c43ddf3f0061b331b61e63862087fe4cbf3" },
     { name = "mypy", specifier = ">=2.4.1" },
     { name = "numpy", specifier = ">=2" },
     { name = "pydantic", specifier = ">=2" },

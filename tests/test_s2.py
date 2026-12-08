@@ -5,14 +5,14 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-from aatm.concept_search import CodingContext
+from aatm.concept_search import CodingContext, ConceptSearchAgent
 from test_s1 import DOCUMENT, INDEX, NOTE, RECORDS, fake_extractor
 
 from aatm_coding_benchmark.systems.s1 import mentions_from_records
 from aatm_coding_benchmark.systems.s2 import (
-    RulesNotSupportedError,
     S2System,
     context_of,
+    describe_agent,
     make_coder,
 )
 
@@ -135,13 +135,32 @@ def test_one_code_from_several_mentions_keeps_every_span_and_its_best_confidence
     assert code.rationale == "because S93.401A"
 
 
-def test_refuses_rules_an_agent_cannot_take(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_rules_reach_the_agent_as_instructions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     import aatm.omop
 
-    class OldCoder:
-        def __init__(self, model_id: Any, retriever: Any = None) -> None:
-            pass
+    made: dict[str, Any] = {}
 
-    monkeypatch.setattr(aatm.omop, "AgenticCoder", OldCoder)
-    with pytest.raises(RulesNotSupportedError, match="aatm#127"):
-        make_coder("m", None, None, 8, 10, "rules")
+    class RecordingCoder:
+        def __init__(self, model_id: Any, **kwargs: Any) -> None:
+            made.update(kwargs, model_id=model_id)
+
+    monkeypatch.setattr(aatm.omop, "AgenticCoder", RecordingCoder)
+    make_coder("m", "retriever", None, 8, 10, "Use Z codes for history.")
+    assert made["instructions"] == "Use Z codes for history."
+    assert made["standard"] is False
+
+
+def test_describes_the_agent_with_its_system_prompt_and_rules() -> None:
+    tools = SimpleNamespace(actions=["semantic_search", "hierarchy"])
+    agent = ConceptSearchAgent(
+        SimpleNamespace(), tools, instructions="Use Z codes for history."
+    )
+    described = describe_agent(agent)
+    assert described["system_prompt"].endswith(
+        "Task instructions:\nUse Z codes for history.\n"
+    )
+    assert "from ICD10CM" in described["system_prompt"]
+    assert described["actions"] == ["semantic_search", "hierarchy"]
+    assert (described["max_tool_calls"], described["top_k"]) == (8, 10)
