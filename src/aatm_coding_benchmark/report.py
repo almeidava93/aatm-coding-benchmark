@@ -74,6 +74,7 @@ CODE_SYSTEMS: dict[str, tuple[CodeSystem, ...]] = {
 
 SCOPE_LABELS = {
     "tuning": "tuning sample",
+    "train": "train split",
     "valid": "validation split",
     "test": "test split",
     "all": "whole dataset",

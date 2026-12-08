@@ -36,7 +36,8 @@ def select_documents(dataset: str, documents: DocumentSet) -> list[Document]:
     """The documents of a run, sorted by ID.
 
     - ``tuning``: the committed tuning sample, drawn from the train split.
-    - ``valid`` / ``test``: that split.
+    - ``train`` / ``valid`` / ``test``: that split (``train`` only for ablations that
+      complete a whole-dataset score: tuning uses the tuning sample).
     - ``all``: the whole dataset (every split).
 
     Raises:

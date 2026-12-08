@@ -19,7 +19,7 @@ from typing import Any, Literal
 import yaml
 from pydantic import BaseModel, ConfigDict, Field
 
-DocumentSet = Literal["tuning", "valid", "test", "all"]
+DocumentSet = Literal["tuning", "train", "valid", "test", "all"]
 
 
 class Price(BaseModel):
