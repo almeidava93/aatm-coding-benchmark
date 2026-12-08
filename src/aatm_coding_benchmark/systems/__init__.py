@@ -1,6 +1,6 @@
 """Coding systems under test (README §4). Importing this package registers them."""
 
-from aatm_coding_benchmark.systems import oracle, s0  # noqa: F401
+from aatm_coding_benchmark.systems import oracle, s0, s1  # noqa: F401
 from aatm_coding_benchmark.systems.base import (
     SYSTEMS,
     Evidence,
