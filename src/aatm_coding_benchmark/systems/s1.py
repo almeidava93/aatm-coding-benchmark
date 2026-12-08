@@ -320,14 +320,31 @@ def make_search(
     return search_async
 
 
-def _read(option: Any, what: str) -> tuple[str, str]:
+def read_option(config: RunConfig, key: str) -> tuple[str, str]:
+    """The file named by ``options.<key>``, relative to the repository: (name, text)."""
+    option = config.options.get(key)
     if not option:
-        raise ValueError(f"S1 needs options.{what}")
-    path = REPO_ROOT / str(option)
-    return str(option), Path(path).read_text(encoding="utf-8")
+        raise ValueError(f"{config.system} needs options.{key}")
+    return str(option), (REPO_ROOT / str(option)).read_text(encoding="utf-8")
 
 
-def _sha256(text: str) -> str:
+def read_rules(config: RunConfig) -> tuple[str, str] | None:
+    """The coding rules shared by S1 and S2 (``options.rules``), if any (README §4)."""
+    return read_option(config, "rules") if config.options.get("rules") else None
+
+
+def rules_description(rules: tuple[str, str] | None) -> dict[str, Any]:
+    if rules is None:
+        return {"rules_file": None}
+    rules_file, rules_text = rules
+    return {
+        "rules_file": rules_file,
+        "rules_sha256": sha256(rules_text),
+        "rules": rules_text,
+    }
+
+
+def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -341,10 +358,11 @@ def build_s1(config: RunConfig) -> S1System:
         raise ValueError("S1 needs a model")
     if config.retriever is None:
         raise ValueError("S1 needs a retriever")
-    prompt_file, system_prompt = _read(config.options.get("prompt"), "prompt")
-    definitions_file, definitions_text = _read(
-        config.options.get("definitions"), "definitions"
-    )
+    prompt_file, task_prompt = read_option(config, "prompt")
+    rules = read_rules(config)
+    # The task, then the coding rules S2's agent gets too (README §4).
+    system_prompt = task_prompt if rules is None else f"{task_prompt}\n{rules[1]}"
+    definitions_file, definitions_text = read_option(config, "definitions")
     top_k = int(config.options.get("top_k", DEFAULT_TOP_K))
     settings = config.settings or None
 
@@ -361,12 +379,13 @@ def build_s1(config: RunConfig) -> S1System:
         "top_k": top_k,
         "vocabularies": VOCABULARIES,
         "definitions_file": definitions_file,
-        "definitions_sha256": _sha256(definitions_text),
+        "definitions_sha256": sha256(definitions_text),
         "definitions": definitions_text,
-        "extractor_instructions_sha256": _sha256(extractor.instructions),
+        "extractor_instructions_sha256": sha256(extractor.instructions),
         "prompt_file": prompt_file,
-        "prompt_sha256": _sha256(system_prompt),
-        "prompt": system_prompt,
+        **rules_description(rules),
+        "system_prompt_sha256": sha256(system_prompt),
+        "system_prompt": system_prompt,
         "user_template": USER_TEMPLATE,
         "output_schema": Choice.model_json_schema(),
     }

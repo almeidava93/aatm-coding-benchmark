@@ -6,7 +6,10 @@ model: openai/gpt-5.4-2026-03-05
 retriever: embeddinggemma-300M
 options:
   definitions: configs/definitions/diagnoses_v1.yaml
-  prompt: configs/prompts/s1_choose_v1.md
+  prompt: configs/prompts/s1_choose_v2.md
+  # The coding rules S2 gets too, so the systems differ only in their pipeline
+  # (README §4).
+  rules: configs/prompts/coding_rules_v1.md
   top_k: 30
 runs: 1
 # USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
