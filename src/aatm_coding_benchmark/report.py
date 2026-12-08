@@ -20,7 +20,9 @@ Each scope gets:
 For the whole dataset, the paper's Table 3 results are shown alongside (README §8).
 
 Diagnoses (ICD-10-CM) are the primary scores. On MDACE, procedures (ICD-10-PCS) are
-scored too, as a secondary endpoint, in sections of their own (README §1).
+scored too, as a secondary endpoint, in sections of their own (README §1), and every
+section gets the evidence-span scores of its correctly predicted codes
+(`aatm_coding_benchmark.spans`, README §6.3).
 Options:
 
 - ``--out results/<name>.md``: also write the tables there (aggregates only, README
@@ -52,6 +54,7 @@ from aatm_coding_benchmark.metrics import (
     paired_bootstrap_f1,
 )
 from aatm_coding_benchmark.runner import RUNS_DIR, RunRecord, load_records, predictions
+from aatm_coding_benchmark.spans import SpanScores, correct_code_spans, span_scores
 
 PAPER_TABLE_3: dict[str, list[tuple[str, str, str, str]]] = {
     # Symphony for Medical Coding (arXiv:2603.29709), Table 3, full codes: micro
@@ -111,6 +114,8 @@ class ScopeReport:
     """Per run, the predicted code sets aligned with `gold`."""
     f1_interval: Interval
     code_system: CodeSystem = "ICD-10-CM"
+    spans: list[SpanScores] | None = None
+    """Per run, the evidence-span scores; MDACE only."""
 
 
 def mean_sd(values: Sequence[float]) -> str:
@@ -212,6 +217,7 @@ def report_config(
         runs: list[RunScores] = []
         predicted: list[list[Codes]] = []
         gold_sets: list[Codes] = []
+        spans: list[SpanScores] = []
         for number, records in enumerate(all_records, 1):
             missing = set(gold) - set(records)
             if missing and not allow_incomplete:
@@ -224,6 +230,8 @@ def report_config(
             )
             runs.append(scores)
             predicted.append(run_predicted)
+            if config.dataset == "mdace":
+                spans.append(run_span_scores(docs, records, code_system))
         reports.append(
             ScopeReport(
                 config=config.name,
@@ -233,9 +241,46 @@ def report_config(
                 predicted=predicted,
                 f1_interval=bootstrap_f1(gold_sets, predicted),
                 code_system=code_system,
+                spans=spans or None,
             )
         )
     return reports
+
+
+def run_span_scores(
+    docs: Sequence[Document], records: dict[str, RunRecord], code_system: CodeSystem
+) -> SpanScores:
+    """One run's evidence-span scores over the documents it coded."""
+    pairs = [
+        pair
+        for doc in docs
+        if doc.doc_id in records and not records[doc.doc_id].failed
+        for pair in correct_code_spans(doc, records[doc.doc_id].codes, code_system)
+    ]
+    return span_scores(pairs)
+
+
+def spans_table(reports: Sequence[ScopeReport]) -> list[str]:
+    """Evidence-span scores of correctly predicted codes, mean ± SD over runs."""
+    lines = [
+        (
+            "| Config | Correct codes | Coverage | Hit rate IoU > 0 | Hit rate IoU > 0.5 "
+            "| Character F1 | Span IoU |"
+        ),
+        "|---|---|---|---|---|---|---|",
+    ]
+    for r in reports:
+        if not r.spans:
+            continue
+        lines.append(
+            f"| {r.config} | {mean_sd([float(x.correct) for x in r.spans])} "
+            f"| {mean_sd([x.coverage for x in r.spans])} "
+            f"| {mean_sd([x.hit_any for x in r.spans])} "
+            f"| {mean_sd([x.hit_half for x in r.spans])} "
+            f"| {mean_sd([x.char_f1 for x in r.spans])} "
+            f"| {mean_sd([x.mean_iou for x in r.spans])} |"
+        )
+    return lines if len(lines) > 2 else []
 
 
 def scores_table(reports: Sequence[ScopeReport]) -> list[str]:
@@ -358,6 +403,17 @@ def render(configs: Sequence[RunConfig], reports: Sequence[ScopeReport]) -> str:
         if not procedures:
             out += ["Per document, mean over runs (README §6.2):", ""]
             out += cost_table(group) + [""]
+        evidence = spans_table(group)
+        if evidence:
+            out += [
+                (
+                    "Evidence spans of correctly predicted codes, ×100, mean ± SD over "
+                    "runs (README §6.3). Hit rates, character F1 and span IoU are over "
+                    "the codes with a span:"
+                ),
+                "",
+            ]
+            out += evidence + [""]
         comparisons = comparisons_table(group)
         if comparisons:
             out += ["Paired bootstrap differences in mean F1 (README §6.4):", ""]

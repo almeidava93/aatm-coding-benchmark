@@ -247,11 +247,17 @@ All values are reported ×100. Matching uses exact codes after normalisation (§
 
 ### 6.3 Evidence spans (MDACE)
 
-For correctly predicted codes, the predicted evidence span is compared with MDACE's gold evidence spans, using the measures reported in the paper:
-- coverage (the share of predicted codes that have a span)
-- hit rate at IoU > 0 and IoU > 0.5
-- character-level F1
-- mean span IoU
+For correctly predicted codes, the predicted evidence spans are compared with MDACE's gold evidence spans, using the measures the paper reports (its Table 7). The paper doesn't define them, so they are defined here, before any MDACE run (`aatm_coding_benchmark.spans`):
+
+- **Unit:** a correctly predicted code of a document, in the prediction and the gold of the same code system. Diagnoses and procedures are scored separately.
+- **Coverage:** the share of correctly predicted codes with at least one predicted span.
+- The other measures are over the codes that have a span. The paper's hit rates are given "among" those.
+  - **Span IoU:** the best intersection over union, in characters, of any predicted span with any gold span. MDACE often annotates a code at several places and doesn't annotate every mention, so a system needs to point at only one of them.
+  - **Hit rate:** the share of these codes whose span IoU is > 0 (any overlap) and > 0.5.
+  - **Character-level F1:** per code, the precision and recall of the characters its predicted spans cover against the characters all its gold spans cover.
+- Span IoU and character F1 are averaged over codes, and every value is reported ×100, as mean ± SD over runs.
+
+The paper also reports ROUGE-L between the spans. It is not computed here.
 
 ### 6.4 Uncertainty and comparisons
 
