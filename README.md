@@ -1,0 +1,267 @@
+# aatm coding benchmark
+
+This study evaluates [aatm](https://github.com/precisiondata/aatm) on document-level medical coding, using the public benchmarks from *Symphony for Medical Coding* (Edin, Motzfeldt, Flachs & Maaløe, 2026, [arXiv:2603.29709](https://arxiv.org/abs/2603.29709)).
+
+The question: **given a whole clinical note, how well do aatm pipelines assign the right set of ICD-10-CM (and ICD-10-PCS) codes, at what cost, and how do they compare with the systems reported in that paper?**
+
+> Status: the methodology is defined; the implementation is in progress. Sections marked *(planned)* describe work that has not been built yet.
+
+---
+
+## 1. Scope
+
+| | In scope | Out of scope |
+|---|---|---|
+| Task | Assign a set of codes to each document | Coding each mention without scoring the document; ranking codes |
+| Code systems | ICD-10-CM (diagnoses); ICD-10-PCS (procedures, MDACE only) | CPT, NHS ICD-10 |
+| Setting | **Full-code**: any valid code in the vocabulary can be predicted (Symphony paper, Tables 3 and 6) | Restricted-code setting (Table 2): optional, see §9 |
+| Datasets | ACI-BENCH, MDACE (public) | NEURO, ED, AMB (proprietary) |
+
+**Primary endpoint:** micro-F1 (×100) for ICD-10-CM on the test splits of ACI-BENCH and MDACE. The same metric on the whole datasets is reported for comparison with published results (§5.1).
+**Secondary endpoints:** ICD-10-PCS micro-F1 on MDACE; evidence-span quality on MDACE; cost and latency per document.
+
+---
+
+## 2. Datasets
+
+### 2.1 ACI-BENCH with ICD-10-CM labels
+
+- **Notes:** [wyim/aci-bench](https://github.com/wyim/aci-bench). These are simulated doctor–patient outpatient dialogues with clinical notes.
+- **Labels:** [amazon-science/toward-clinical-coding-verification-adaptation](https://github.com/amazon-science/toward-clinical-coding-verification-adaptation) (Yuan et al., EMNLP 2025 Industry). Professional coders annotated each note twice and resolved disagreements. Licensed CC BY-NC 4.0.
+- **Assembly:** run `merge_aci_annotations.py` from the labels repo against `aci-bench/data/challenge_data`. It produces `train.jsonl` (67 notes), `valid.jsonl` (20) and `test.jsonl` (120).
+- **Input text:** the clinical note. The dialogue is not used, matching the paper's note-based setting.
+
+### 2.2 MDACE
+
+- **Labels and evidence spans:** [solventum-oss/MDACE](https://github.com/solventum-oss/MDACE). This is the repo formerly at `3mcloud/MDACE`, which the paper cites. We use `data/Inpatient/ICD-10/1.0` (302 charts) and the official splits in `splits/Inpatient/MDace-ev-{train,val,test}.csv`.
+- **Notes:** MIMIC-III v1.4 `NOTEEVENTS.csv` from [PhysioNet](https://physionet.org/content/mimiciii/). It requires a credentialed account and the signed data use agreement.
+- **Assembly:** run `inject-note-text.py` from the MDACE repo. Then, following the Symphony paper, **concatenate all notes of an encounter into one document**, in chart order, separated by a header that gives each note's category.
+
+### 2.3 Expected sizes (sanity check)
+
+The prepared data must reproduce Table 1 of the paper before any model is run. We checked the released label files: the paper's code counts match **all splits combined** and no single split.
+
+| Dataset | Split | Documents | Unique ICD-10-CM | Unique ICD-10-PCS |
+|---|---|---|---|---|
+| ACI-BENCH | train | 67 | 112 | — |
+| | valid | 20 | 31 | — |
+| | test | 120 | 132 | — |
+| | **all** | **207** | **225** | — |
+| MDACE | train | 181 | 684 | — |
+| | val | 60 | 296 | 31 |
+| | test | 61 | 320 | 43 |
+| | **all** | **302** | **904** | **118** |
+
+The paper never says which split it evaluated on. The exact match with the whole datasets, the Table 1 caption ("across all splits"), and the fact that Symphony is not trained all indicate that the paper evaluated on the **whole datasets**. Any mismatch in our prepared data is documented in `docs/data_card.md` *(planned)*.
+
+The MDACE ICD-10 files also contain 2 ICD-9-CM annotations (`E860`, `E861`). Loaders filter annotations by `code_system`, keeping only `ICD-10-CM` and `ICD-10-PCS`.
+
+### 2.4 Data handling
+
+- Raw and prepared data live under `data/`, which is **never committed**. MIMIC-III notes must not be redistributed under the PhysioNet data use agreement. Only scripts, configs, label-free manifests and aggregate results are versioned.
+- **MDACE text is only sent to LLM endpoints allowed by the PhysioNet responsible-use policy for MIMIC**: deployments that don't retain data (e.g. Azure OpenAI, AWS Bedrock, Google Vertex AI) or local models. Consumer APIs are used on ACI-BENCH only. As a result, the model grid may differ between the two datasets, as it does in the paper.
+
+---
+
+## 3. Label normalisation
+
+Gold and predicted codes go through the same function before scoring:
+
+1. Uppercase, strip whitespace, and compare codes without dots (`E11.65` → `E1165`).
+2. Remove duplicates within each document, since we score sets of codes.
+3. Look up each gold code in the local OMOP vocabulary (`concept.concept_code`, `vocabulary_id` in `ICD10CM` / `ICD10PCS`).
+
+Gold codes that are missing from, or invalid in, the vocabulary release used here are **kept in the gold set** and reported separately as a *vocabulary coverage* rate. They put a ceiling on achievable recall, and that ceiling is stated with the results. They are not removed.
+
+### Vocabulary release
+
+| Vocabulary | Version in `.aatm/omop.db` |
+|---|---|
+| ICD10CM | FY2027 code descriptions |
+| ICD10PCS | 2027 |
+| SNOMED | 2026-02-01 International; 2026-03-01 US; 2026-04-08 UK |
+
+The gold labels were assigned with older ICD-10-CM releases. Codes that were deleted or split since then account for part of the coverage gap.
+
+---
+
+## 4. Systems under test
+
+All systems use `aatm.llm`, so prompts, models and usage accounting are handled the same way everywhere. aatm is pinned to commit [`0289e13`](https://github.com/precisiondata/aatm/commit/0289e1342ec56317efa835c1ac90d340a9db3b91), which adds coding to classification vocabularies ([precisiondata/aatm#121](https://github.com/precisiondata/aatm/issues/121), [precisiondata/aatm#122](https://github.com/precisiondata/aatm/pull/122)).
+
+| ID | System | Pipeline |
+|---|---|---|
+| **S0** | Direct LLM | The model reads the document and returns ICD-10-CM codes. No retrieval and no tools. This corresponds to the paper's "no tools" baselines. Predicted codes not in the vocabulary count as false positives. |
+| **S1** | Retrieval pipeline | aatm extractor → `TerminologyMapper` (embedding retrieval + default selector) → SNOMED concept → ICD-10-CM through the reverse of "Maps to". Measures retrieval without an agent. |
+| **S2** | Agentic, direct to the classification vocabulary | aatm extractor → `AgenticCoder(..., standard=False)` with `vocabularies=["ICD10CM"]`. **The main system.** |
+
+For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standard in OMOP.
+
+**Document-level aggregation (S1, S2):** the extractor returns mentions of diagnoses or procedures, each with an exact character span. Each mention is coded. The document's prediction is the set of distinct codes. Mentions the coder returns no code for are dropped. The span behind each code is kept as evidence (§6.3).
+
+**Models.** Each system runs with:
+- one model comparable to the paper (GPT-5.4), and
+- at least one low-cost model (e.g. `gpt-5-mini`), to describe the cost–accuracy trade-off.
+
+The exact model IDs, providers and generation settings are recorded in each run's config.
+
+---
+
+## 5. Experimental protocol
+
+### 5.1 Development and test discipline
+
+These systems are not trained, but prompts, entity definitions and settings still get tuned.
+
+- **Tuning set:** a random sample of the `train` split, used to iterate on prompts, entity definitions and settings: **20 of the 67 ACI-BENCH notes and 30 of the 181 MDACE encounters**. It is drawn once with a fixed seed. Its document IDs are saved in `configs/tuning_sample_<dataset>.txt` *(planned)*, and its size and seed are recorded in the run manifest.
+- **Validation set:** the whole `val` split (20 ACI-BENCH notes, 60 MDACE encounters). Candidate configurations are compared on it to choose the one to freeze. It is scored, but not inspected document by document, so that it does not turn into a second tuning set.
+- **Test documents are never inspected or scored before the final runs.**
+- **Freeze:** before the final runs, each system's configuration is frozen in a versioned config file, and the commit is tagged.
+- **Final runs:** each frozen configuration runs once, 5 times over (§5.2), on the whole dataset. The results are then scored on two sets of documents:
+  1. **Test split (primary result):** 120 ACI-BENCH notes and 61 MDACE encounters. No tuning decision has seen these documents.
+  2. **Whole dataset (comparison with other benchmarks):** 207 ACI-BENCH notes and 302 MDACE encounters. This matches the evaluation set of the Symphony paper (§2.3). It includes the tuning and validation documents, so it is labelled as such and is not the primary result.
+
+Both numbers come from the same runs, so reporting both costs nothing extra. The gap between them is reported too. A whole-dataset score clearly above the test score (bootstrap intervals that don't overlap, §6.4) suggests that tuning has inflated it.
+
+### 5.2 Repeated runs
+
+- Every configuration is run **5 times**. Results are reported as mean ± SD, as in the paper.
+- **Result caching (`CachedCoder`) is turned off between repeats.** Otherwise repeats 2–5 would reuse repeat 1's results and the SD would be meaningless. Caching may be used during development.
+- Temperature and other settings are fixed per model and logged. Where a provider accepts a seed, it is set per repeat and logged.
+
+### 5.3 What is logged per document and run
+
+- predicted codes with their evidence spans, confidence score and rationale
+- the agent trace (searches and tool calls)
+- tokens, LLM calls, tool calls, wall-clock seconds, and estimated cost
+- errors (`CodedText.error`, provider failures). **A document that fails still counts:** it is scored as an empty prediction. Failure rates are reported.
+
+### 5.4 Run manifest
+
+Every run writes a manifest with:
+- the git commit of this repo
+- the aatm commit
+- the vocabulary versions (§3)
+- SHA-256 hashes of the prepared datasets
+- the full config (models, settings, prompts, entity definitions)
+- the date
+
+---
+
+## 6. Metrics
+
+### 6.1 Primary: micro precision, recall and F1
+
+Let $G_d$ be the gold code set and $P_d$ the predicted code set for document $d$. The sums below run over all documents $d$:
+
+$$
+P = \frac{\sum_d |P_d \cap G_d|}{\sum_d |P_d|}, \qquad
+R = \frac{\sum_d |P_d \cap G_d|}{\sum_d |G_d|}, \qquad
+F_1 = \frac{2PR}{P + R}
+$$
+
+All values are reported ×100. Matching uses exact codes after normalisation (§3).
+
+### 6.2 Secondary metrics
+
+- **Macro-F1** over codes present in the gold set, for sensitivity to rare codes.
+- **Category-level micro-F1**, where codes are truncated to their 3-character category (e.g. `E11`). This separates "wrong disease" errors from "right disease, wrong level of detail" errors.
+- **Cost and efficiency:** mean tokens, cost (USD) and latency per document.
+- **Vocabulary coverage** of the gold labels (§3).
+
+### 6.3 Evidence spans (MDACE)
+
+For correctly predicted codes, the predicted evidence span is compared with MDACE's gold evidence spans, using the measures reported in the paper:
+- coverage (the share of predicted codes that have a span)
+- hit rate at IoU > 0 and IoU > 0.5
+- character-level F1
+- mean span IoU
+
+### 6.4 Uncertainty and comparisons
+
+- **95% confidence intervals:** non-parametric bootstrap over documents (10,000 resamples), computed on each run and pooled across the 5 repeats.
+- **System comparisons:** paired bootstrap on the same documents. A difference is called significant only when the 95% interval of the paired difference excludes 0.
+- **The paper's numbers are quoted, not re-run.** Comparisons with them are indicative only (§8).
+
+---
+
+## 7. Error analysis
+
+On the test sets, sample 50 errors per dataset with a fixed seed and label each with one cause:
+
+1. **Extraction miss:** the condition or procedure was never extracted.
+2. **Retrieval miss:** the right code never appeared among the candidates.
+3. **Selection error:** the right code was a candidate, but another was chosen.
+4. **Specificity error:** the right category, but the wrong subcode.
+5. **Questionable gold:** the prediction is defensible and the gold label is arguable.
+6. **Vocabulary gap:** the gold code is missing from or invalid in the vocabulary release.
+
+The distribution of causes is reported with examples.
+
+---
+
+## 8. Reference results and comparability
+
+These are the full-code results from Table 3 of the Symphony paper: micro R / P / F1, ×100, mean ± SD over 5 runs.
+
+| Dataset | System | R | P | F1 |
+|---|---|---|---|---|
+| ACI | GPT-5.4, no tools | 74.2 ± 1.8 | 42.5 ± 1.2 | 54.0 ± 1.4 |
+| ACI | Claude Opus 4.6, with tools | 60.3 | 58.1 | 59.0 ± 6.1 |
+| ACI | Symphony | 75.0 ± 1.2 | 56.0 ± 2.0 | **64.1 ± 1.7** |
+| MDACE | GPT-5.4, no tools | 66.0 ± 1.9 | 43.1 ± 1.3 | 52.1 ± 1.4 |
+| MDACE | Gemini 3.1 Pro, with tools | 60.0 ± 0.6 | 46.4 ± 0.4 | 52.3 ± 0.5 |
+| MDACE | Symphony | 61.8 ± 1.7 | 49.6 ± 1.0 | **55.0 ± 0.2** |
+
+Our results can't be compared with these one-to-one:
+
+- The paper does not publish prompts, generation settings, tool definitions or the exact ACI-BENCH subset.
+- Vocabulary releases differ (§3).
+- The choice of LLM endpoints is limited by the data use agreement on MDACE (§2.4).
+- The paper does not say which split it evaluated on. Our conclusion that it used the whole datasets rests on the match with Table 1 (§2.3). Our whole-dataset results are therefore the ones to compare with this table. Our primary (test-split) results are on a smaller set of documents.
+- In the paper's restricted-code results (Table 2), most baseline numbers were copied from other papers, which may have used their own test splits. Those comparisons may not be on the same documents.
+
+---
+
+## 9. Optional extensions
+
+- **Restricted-code setting** (paper Table 2): limit predictions to the codes that appear in each dataset's gold labels.
+- **Variants of the extraction step**: compare entity definitions and extractor models, holding the coder fixed.
+- **Using the dialogue** instead of the note as input on ACI-BENCH.
+
+---
+
+## 10. Repository layout *(planned)*
+
+```
+configs/          one YAML per system × model × dataset (frozen before test)
+data/             raw and prepared data, git-ignored
+docs/             data card and decisions log
+src/aatm_coding_benchmark/
+    data/         dataset loaders and label normalisation
+    systems/      S0–S2
+    metrics.py    micro/macro P/R/F1, bootstrap, span metrics
+    run.py        runs a config N times and writes results + manifest
+results/          per-run JSONL and summary tables (aggregates only)
+tests/
+```
+
+## 11. Reproducing *(planned)*
+
+```powershell
+uv sync
+# 1. Build the vocabulary database and index with aatm init (ICD10CM, ICD10PCS, SNOMED)
+# 2. Download the datasets (§2) into data/raw/
+# 3. Prepare the data and check the Table 1 sizes
+# 4. Run a frozen config 5 times and summarise
+```
+
+---
+
+## References
+
+- Edin, Motzfeldt, Flachs, Maaløe. *Symphony for Medical Coding: A Next-Generation Agentic System for Scalable and Explainable Medical Coding.* arXiv:2603.29709, 2026.
+- Yim et al. *ACI-BENCH: a Novel Ambient Clinical Intelligence Dataset for Benchmarking Automatic Visit Note Generation.* Scientific Data, 2023.
+- Yuan, Shing, Strong, Shivade. *Toward Reliable Clinical Coding with Language Models: Verification and Lightweight Adaptation.* EMNLP 2025 Industry Track.
+- Cheng et al. *MDACE: MIMIC Documents Annotated with Code Evidence.* ACL 2023.
+- Johnson et al. *MIMIC-III, a freely accessible critical care database.* Scientific Data, 2016.
