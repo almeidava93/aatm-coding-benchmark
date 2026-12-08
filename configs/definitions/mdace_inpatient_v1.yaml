@@ -1,0 +1,173 @@
+# yaml-language-server: $schema=https://precisiondata.github.io/aatm/latest/schemas/entity_definitions.schema.json
+
+# Inpatient diagnoses and procedures for document-level ICD-10-CM and ICD-10-PCS coding
+# of MDACE encounters (systems S1 and S2, README §4, #19).
+#
+# FROZEN, NOT TUNED (README §5.1, "MDACE: no tuning"): written once from the
+# guidelines, reviewed by the author and frozen on 2026-12-08, before any MDACE run.
+# No MDACE note, output or gold code was read to write them. Do not edit: a change
+# needs a new version and is reported as a deviation. The structure is the one chosen on ACI-BENCH (diagnoses_v5.yaml): details,
+# conditions coded together in combination codes, status codes and injury causes.
+# The rules for what to code are the inpatient ones:
+#
+# - ICD-10-CM Official Guidelines, Section II (principal diagnosis) and Section III
+#   (other diagnoses, after UHDDS): code every condition that coexists at admission or
+#   develops later and affects the care given in the stay: clinical evaluation,
+#   therapeutic treatment, diagnostic procedures, a longer stay, or more nursing care
+#   or monitoring. The document is the set of all annotated notes of the stay, so a
+#   condition is not limited to one section of one note.
+# - Uncertain diagnoses ("probable", "suspected", "likely", "rule out", "consistent
+#   with") still documented at discharge are coded as if established (Sections II.H
+#   and III.C). Only conditions ruled out, or replaced by another diagnosis, are not
+#   coded. The `certainty` attribute is kept, with the inpatient meaning, so that S1 and
+#   S2 drop the same label as on ACI-BENCH: `uncertain` here means ruled out or
+#   replaced.
+# - Abnormal findings (lab, imaging, pathology) are coded only when the provider
+#   documents their clinical significance (Section III.B).
+# - Signs and symptoms routinely part of a coded diagnosis are not coded (Section
+#   I.B.5); those not routinely associated with it are (I.B.6).
+# - History and status conditions are coded when they affect care (Section III.A).
+# - Procedures: significant procedures performed during the stay (UHDDS): surgical
+#   in nature, carrying a procedural or anesthetic risk, or needing specialized
+#   training. Each is coded with ICD-10-PCS.
+#
+# v1: first version.
+
+- name: Diagnosis of the stay
+  key: encounter_diagnosis
+  definition: >
+    A disease, disorder, injury, complication, sign or symptom of the patient that
+    affects the care given during this hospital stay: the reason for admission, and
+    any condition present at admission or arising during the stay that is clinically
+    evaluated, treated, investigated with a diagnostic procedure, or that lengthens
+    the stay or needs more nursing care or monitoring. Include chronic conditions that
+    are treated or monitored, or that the clinician takes into account, during the
+    stay (for example on home medications continued in hospital), complications of
+    care, and injuries. Include a sign or symptom only when no diagnosis made during
+    the stay explains it, or when it is not a routine part of that diagnosis. Include
+    an abnormal lab, imaging or pathology finding only when the clinician documents
+    its significance (treats it, investigates it, or names it as a problem). Exclude
+    conditions the patient does not have (negated, "denies", "no evidence of"),
+    family history, past conditions that are resolved and do not affect this stay,
+    and findings that are only normal. Extract each condition once, choosing its most
+    specific mention, usually the one in the discharge diagnoses, the assessment or the
+    hospital course: for example "acute on chronic systolic heart failure" rather than
+    "CHF".
+  attributes:
+    - key: certainty
+      description: >
+        Whether the condition stands at the end of the stay. Inpatient rules code a
+        diagnosis still qualified as uncertain at discharge as if it were established.
+      required: true
+      labels:
+        - value: confirmed
+          description: >
+            Established, or still qualified as probable, suspected, likely,
+            questionable, possible, "rule out" or "consistent with" at the end of the
+            stay: the latest mention of it in the stay does not exclude it.
+        - value: uncertain
+          description: >
+            Ruled out, or replaced by another diagnosis, during the stay: for example
+            "pneumonia was ruled out", "initially thought to be sepsis, but found to
+            be a drug reaction".
+
+- name: Diagnosis detail
+  key: diagnosis_detail
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    A detail stated elsewhere in the document, not inside the diagnosis mention
+    itself, that changes how its parent diagnosis is coded: the side (right, left,
+    bilateral), the body site, the organism, the type or cause, the severity or stage,
+    whether it is acute, chronic or acute on chronic, a complication, or whether it
+    follows a procedure or a device. Extract only details the parent mention lacks.
+
+- name: Condition coded with it
+  key: coded_with
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    Another condition of the patient, also coded for this stay, that ICD-10-CM codes
+    together with the parent diagnosis in a combination code: the document links them
+    ("due to", "secondary to", "with", "from", "complicated by"), or ICD-10-CM presumes
+    the link even when the document does not state it (the "with" convention of the
+    Alphabetic Index). Examples: hypertension with heart disease, heart failure or
+    chronic kidney disease; diabetes with chronic kidney disease, neuropathy,
+    retinopathy, hyperglycemia, hypoglycemia or a foot ulcer; COPD or asthma with an
+    acute exacerbation or a lower respiratory infection; sepsis with an acute organ
+    dysfunction (severe sepsis) or septic shock; a pneumonia with its organism.
+    Extract the other condition's mention, for both conditions of the pair: each is
+    the parent of the other. Do not extract conditions that are unrelated, or that the
+    clinician says are due to something else.
+
+- name: Health status or history
+  key: health_status
+  definition: >
+    A past condition, procedure or ongoing status of the patient that affects the care
+    given during this stay: an organ transplant, an amputation, an implant or device
+    (pacemaker, stent, prosthetic joint), an ostomy, dependence on dialysis or a
+    ventilator, a personal history of cancer, allergies to drugs the clinician takes
+    into account, the long-term use of a drug the clinician monitors or continues (for
+    example anticoagulants, insulin, steroids), tobacco use or dependence, or a
+    do-not-resuscitate status. Exclude family history, and past conditions that have
+    no bearing on this stay. Extract each status once, choosing its most specific
+    mention.
+
+- name: How an injury happened
+  key: injury_mechanism
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    For an injury, poisoning or other consequence of an external cause, how it
+    happened: the mechanism or event, for example "fell down the stairs", "motor
+    vehicle collision as the driver", "accidental overdose". Link it to the injury it
+    caused.
+
+- name: Where an injury happened
+  key: injury_place
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    For an injury, the place where it happened, when the document states it, for
+    example "at home", "in a nursing home", "on the street". Link it to the injury it
+    caused.
+
+- name: Activity when an injury happened
+  key: injury_activity
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    For an injury, what the patient was doing when it happened, when the document
+    states it, for example "walking", "cycling", "climbing a ladder". Link it to the
+    injury it caused.
+
+- name: Procedure of the stay
+  key: procedure
+  definition: >
+    A significant procedure performed on the patient during this hospital stay:
+    surgical in nature, invasive, carrying a procedural or anesthetic risk, or needing
+    specialized training. For example an operation, an endoscopy, a biopsy, a
+    catheterization, a stent or line placement, intubation and mechanical ventilation,
+    dialysis, a transfusion, a drainage, or a radiological procedure with contrast or
+    intervention. Exclude procedures done before this admission or only planned after
+    discharge, procedures that were cancelled before they began, and routine care that
+    is not separately coded: plain radiographs, ultrasound and CT without intervention,
+    laboratory tests, ECGs, medication given by mouth, injection or infusion, vital
+    signs, and nursing care. Extract each procedure once, choosing its most specific
+    mention, usually in the operative or procedure note or the hospital course: for
+    example "laparoscopic cholecystectomy" rather than "surgery". Extract the same
+    procedure again only when it was performed again, or on another body part.
+
+- name: Procedure detail
+  key: procedure_detail
+  has_parent: true
+  parent_key: procedure
+  definition: >
+    A detail stated elsewhere in the document, not inside the procedure mention
+    itself, that changes its ICD-10-PCS code: the body part and side, the approach
+    (open, percutaneous, percutaneous endoscopic, via a natural opening, endoscopic,
+    external), the device left in place (stent, drain, graft, pacemaker lead), what
+    was done to the tissue (removed whole or in part, repaired, replaced, bypassed,
+    drained, dilated), the bypass destination, whether it was diagnostic, or the
+    duration (for mechanical ventilation: less than 24 hours, 24 to 96 hours, more
+    than 96 consecutive hours). Extract only details the parent mention lacks.

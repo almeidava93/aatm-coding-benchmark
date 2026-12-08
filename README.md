@@ -182,7 +182,7 @@ The exact model ID, retriever and generation settings are recorded in each run's
 
 These systems are not trained, but prompts, entity definitions and settings still get tuned.
 
-- **Tuning set:** a random sample of the `train` split, used to iterate on prompts, entity definitions and settings: **20 of the 67 ACI-BENCH notes and 30 of the 181 MDACE encounters**. It is drawn once with a fixed seed. Its document IDs are saved in `configs/tuning_sample_<dataset>.txt`, and its size and seed are recorded in the run manifest.
+- **Tuning set:** a random sample of the `train` split, used to iterate on prompts, entity definitions and settings: **20 of the 67 ACI-BENCH notes** (and 30 of the 181 MDACE encounters, drawn but not used for tuning: see *MDACE: no tuning* below). It is drawn once with a fixed seed. Its document IDs are saved in `configs/tuning_sample_<dataset>.txt`, and its size and seed are recorded in the run manifest.
 - **Validation set:** the whole `val` split (20 ACI-BENCH notes, 60 MDACE encounters). Candidate configurations are compared on it to choose the one to freeze. It is scored, but not inspected document by document, so that it does not turn into a second tuning set.
 - **Test documents are never inspected or scored before the final runs.**
 - **Freeze:** before the final runs, each system's configuration is frozen in a versioned config file, and the commit is tagged.
@@ -191,6 +191,13 @@ These systems are not trained, but prompts, entity definitions and settings stil
   2. **Whole dataset (comparison with other benchmarks):** 207 ACI-BENCH notes and 302 MDACE encounters. This matches the evaluation set of the Symphony paper (§2.3). It includes the tuning and validation documents, so it is labelled as such and is not the primary result.
 
 Both numbers come from the same runs, so reporting both costs nothing extra. The gap between them is reported too. A whole-dataset score clearly above the test score (bootstrap intervals that don't overlap, §6.4) suggests that tuning has inflated it.
+
+**MDACE: no tuning.** The systems are not tuned on MDACE, which tests them on a new setting without per-dataset adjustment and keeps MIMIC text out of the development loop.
+- **Definitions without tuning.** MDACE charts are inpatient, so they need their own definitions and rules: the outpatient ones of ACI-BENCH don't apply (an uncertain diagnosis at discharge, for example, is coded as if established). These are written once from the ICD-10-CM inpatient guidelines (Sections I–III) and the ICD-10-PCS guidelines. They carry over the system designs chosen on ACI-BENCH, such as combination codes. They were reviewed and frozen on 2026-12-08 (`configs/definitions/mdace_inpatient_v1.yaml`, `configs/prompts/coding_rules_inpatient_v1.md`, `configs/prompts/s0_mdace_v1.md`), before any MDACE run and without looking at the MDACE gold, not even counts of gold codes by type. Nothing is changed after seeing MDACE output.
+- **No tuning or validation runs.** The tuning sample and the `val` split are not used to choose anything.
+- **A smoke test** runs each system once on a few train encounters before the final runs. Only failures, timeouts, tokens and cost are read: no scores and no per-document output. It may fix crashes, but not prompts or definitions.
+- **Final runs** go on all 302 encounters, 5 times each. Since no document was used for development, **the whole dataset is the primary MDACE result**; the official test split (61 encounters) is reported alongside.
+- **Comparison with ACI-BENCH.** ACI-BENCH results are tuned and MDACE results are not, so a difference between the datasets mixes the change of setting with the missing tuning.
 
 ### 5.2 Repeated runs
 
