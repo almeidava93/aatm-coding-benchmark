@@ -99,6 +99,13 @@ On the test split, every external-cause code a system outputs is a false positiv
 
 The gold labels were assigned with older ICD-10-CM releases. Codes that were deleted or split since then account for part of the coverage gap.
 
+The Tabular List audit (§7) reads the FY2027 ICD-10-CM Tabular List XML from CDC/NCHS. It is a free download, unzipped into `data/raw/icd10cm-2027/`:
+
+| File | sha256 |
+|---|---|
+| [`icd10cm-table-and-index-2027.zip`](https://ftp.cdc.gov/pub/Health_Statistics/NCHS/Publications/ICD10CM/2027/icd10cm-table-and-index-2027.zip) (21 MB) | `99b5c2be16ff53eab861cc0be4b1dacba27f687b8ff4bc700679944355037ee0` |
+| `icd10cm-tabular_-2027.xml` (extracted) | `d778c97a5bb9da7d71645610e277f8db3bd302befa3b08d71dd5043715a74b2a` |
+
 ---
 
 ## 4. Systems under test
@@ -255,6 +262,17 @@ On the test sets, sample 50 errors per dataset with a fixed seed and label each 
 6. **Vocabulary gap:** the gold code is missing from or invalid in the vocabulary release.
 
 The distribution of causes is reported with examples.
+
+Two analyses support the labels; both are rule-based and use no LLM:
+
+- **Tabular List audit** (`aatm_coding_benchmark.tabular`). It checks every code set, the gold included, against the ICD-10-CM Tabular List (FY2027 XML from CDC/NCHS) and flags:
+  - codes that have more specific codes below them;
+  - a missing or disallowed 7th character;
+  - Excludes1 pairs coded together;
+  - "use additional code" and "code first" notes with no matching code in the set.
+- **Error types and a post-hoc sensitivity analysis** (`aatm_coding_benchmark.analysis`). It counts false positives by type (external cause, Z code, neighbour of a gold code, other condition) and scores every system with its external-cause codes removed (§3), next to the frozen scores.
+
+The sample is drawn and summarised with `aatm_coding_benchmark.error_sample`. Its labelling sheet quotes the notes, so it stays in `data/analysis/`; the counts go in `results/`.
 
 ---
 
