@@ -89,16 +89,17 @@ The gold labels were assigned with older ICD-10-CM releases. Codes that were del
 
 ## 4. Systems under test
 
-All systems use `aatm.llm`, so prompts, models and usage accounting are handled the same way everywhere. aatm is pinned to commit [`fadc216`](https://github.com/precisiondata/aatm/commit/fadc216b5dd8321198239d3c2019ce3064014886). That commit:
+All systems use `aatm.llm`, so prompts, models and usage accounting are handled the same way everywhere. aatm is pinned to commit [`a2346c4`](https://github.com/precisiondata/aatm/commit/a2346c43ddf3f0061b331b61e63862087fe4cbf3). That commit:
 - codes to classification vocabularies ([precisiondata/aatm#121](https://github.com/precisiondata/aatm/issues/121));
 - indexes every vocabulary's own names with a vocabulary filter ([precisiondata/aatm#123](https://github.com/precisiondata/aatm/issues/123));
-- embeds names and queries with EmbeddingGemma's document and query prompts ([precisiondata/aatm#125](https://github.com/precisiondata/aatm/issues/125)).
+- embeds names and queries with EmbeddingGemma's document and query prompts ([precisiondata/aatm#125](https://github.com/precisiondata/aatm/issues/125));
+- lets the concept search agent take task instructions in its system prompt ([precisiondata/aatm#127](https://github.com/precisiondata/aatm/issues/127)).
 
 | ID | System | Pipeline |
 |---|---|---|
 | **S0** | Direct LLM | The model reads the document and returns ICD-10-CM codes. No retrieval and no tools. This corresponds to the paper's "no tools" baselines. Predicted codes not in the vocabulary count as false positives. |
 | **S1** | Retrieval pipeline | aatm extractor → embedding search among ICD-10-CM names (top 30) → one LLM call per mention chooses a candidate or none. Searches ICD-10-CM directly like S2, but without an agent: one search and one choice, with no reformulation. |
-| **S2** | Agentic, direct to the classification vocabulary | aatm extractor → `AgenticCoder(..., standard=False)` with `vocabularies=["ICD10CM"]`. **The main system.** |
+| **S2** | Agentic, direct to the classification vocabulary | aatm extractor → `AgenticCoder(..., standard=False)` with `vocabularies=["ICD10CM"]`: per mention, an agent searches with tools until it finds the code or concludes there is none. **The main system.** |
 
 For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standard in OMOP.
 
@@ -108,16 +109,41 @@ For ICD-10-PCS on MDACE, S2 targets `ICD10PCS`; most of its concepts are standar
 
 **Generation settings.** No temperature or reasoning effort is set, so the provider's defaults apply, the same for every system. The paper doesn't report its settings.
 
-**S1 in detail.**
-- The extractor returns the encounter's diagnoses, each with its details and causes of injury, and health statuses. Its entity definitions are in `configs/definitions/diagnoses_v1.yaml`. Uncertain diagnoses are not coded (outpatient guidelines, Section IV.H).
-- Each mention is searched among ICD-10-CM names only:
-  - a diagnosis, together with its details;
-  - a cause of injury, on its own;
-  - a health status, on its own.
-- For each mention, the model sees the mention, its line of the note and the candidates (prompt: `configs/prompts/s1_choose_v1.md`). It returns one code or null. A code that was not among the candidates is rejected. Non-billable codes are kept and labelled, as in S0.
+**Mentions (S1, S2).** S1 and S2 extract and code the same mentions:
+- The extractor returns the encounter's diagnoses, each with its details and causes of injury, and its health statuses. The entity definitions are in `configs/definitions/diagnoses_v1.yaml`.
+- Uncertain diagnoses are not coded (outpatient guidelines, Section IV.H).
+- Each mention is coded on its own:
+  - a diagnosis, with its details;
+  - a cause of injury, with the injury it caused;
+  - a health status.
 - Each mention yields at most one code. A mention that needs several codes is only partly coded, for example a combination code that needs an additional code, or an injury's external cause, activity and place.
 
-**Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally. The index must record EmbeddingGemma's prompts and the vocabulary of each name. S1 refuses an index that records neither; `aatm init` rebuilds it with *Overwrite*.
+**Coding rules (S1, S2).** `configs/prompts/coding_rules_v1.md` holds the ICD-10-CM rules:
+- the most specific code the note supports, never a category;
+- the 7th character for injury codes;
+- chapter 20 for causes of injury;
+- Z codes for status and history;
+- no code rather than a wrong one.
+
+S1 and S2 get this text word for word, both in their system prompt, so the two differ only in their pipeline. Each run manifest records the rules file, its hash and the exact system prompt.
+
+**S1 in detail.**
+- Each mention is searched among ICD-10-CM names only: a diagnosis together with its details, a cause of injury or a health status on its own. The search returns the top 30.
+- For each mention, the model sees the mention, its line of the note and the candidates. Its system prompt is S1's task (`configs/prompts/s1_choose_v2.md`) followed by the coding rules.
+- It returns one code or null. A code that was not among the candidates is rejected. Non-billable codes are kept and labelled, as in S0.
+
+**S2 in detail.**
+- Each mention goes to aatm's agent as a `CodingContext`:
+  - `text`: the mention;
+  - `related`: its details, or the injury a cause led to;
+  - `sentence`: its line of the note;
+  - `target`: the kind of code wanted, in the same words S1's model sees.
+- The coding rules are the agent's `instructions`. aatm appends them to its own system prompt, under *Task instructions*.
+- The agent has these tools: semantic and lexical search, code lookup, concept details, and the hierarchy. It gets aatm's default budget: up to 8 tool calls per mention and 10 results per search.
+- aatm rejects a category once and lists its more specific codes.
+- Every code the agent finishes with is output, whatever its confidence (high, medium or low). The confidence is kept for analysis. A code found for several mentions keeps every span and its highest confidence.
+
+**Retriever.** S1 and S2 use the `embeddinggemma-300M` index in pgvector built by `aatm init`, which runs locally. The index must record EmbeddingGemma's prompts and the vocabulary of each name. S1 and S2 refuse an index that records neither; `aatm init` rebuilds it with *Overwrite*.
 
 The exact model ID, retriever and generation settings are recorded in each run's config.
 
@@ -263,7 +289,7 @@ src/aatm_coding_benchmark/
     codes.py          code normalisation (§3)
     data/             document model, dataset loaders, document selection
     sampling.py       the tuning sample
-    systems/          S0–S2 (planned), and the oracle/empty sanity systems
+    systems/          S0–S2, and the oracle/empty sanity systems
     config.py         run configs
     runner.py, run.py the run harness and its command line
     manifest.py       the run manifest (§5.4)
