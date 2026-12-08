@@ -213,7 +213,7 @@ class FakeRetriever:
     ) -> None:
         self.found = found
         self.wheres: list[Any] = []
-        self.embedding_function = FakeEmbeddingFunction(prompts)
+        self.embedding_function: Any = FakeEmbeddingFunction(prompts)
 
     def retrieve(self, queries: list[str], where: Any = None, top_k: int = 10) -> Any:
         self.wheres.append(where)
