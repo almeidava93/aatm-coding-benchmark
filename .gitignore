@@ -3,3 +3,9 @@
 .mypy_cache
 .pytest_cache
 __pycache__/
+.aatm
+vocabularies/
+*.zip
+.env
+/data/
+/physionet.org/

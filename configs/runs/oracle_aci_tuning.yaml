@@ -1,0 +1,6 @@
+# Sanity check of the harness and the scorer, not part of the results:
+# returns the gold codes, so every score must be 100. No model, no cost.
+system: oracle
+dataset: aci-bench
+documents: tuning
+runs: 1

@@ -1,0 +1,24 @@
+# Validation candidate (#14, README §5.1): the config of s1_aci_tuning_r3.yaml,
+# run on the whole validation split. Scored only, never inspected per document.
+system: s1
+# Tuning round 3 (docs/tuning_log.md): round 1 plus the kept arms 2C (external causes
+# split into how, where and activity) and 2D (general combination codes).
+dataset: aci-bench
+documents: valid
+model: openai/gpt-5.4-2026-03-05
+# No settings: the provider's defaults (temperature, reasoning effort), README §4.
+retriever: embeddinggemma-300M
+options:
+  definitions: configs/definitions/diagnoses_v5.yaml
+  prompt: configs/prompts/s1_choose_v2.md
+  # The coding rules S2 gets too, so the systems differ only in their pipeline
+  # (README §4).
+  rules: configs/prompts/coding_rules_v2d.md
+  top_k: 30
+runs: 5
+# USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
+# Cached input ($0.25/M) is not distinguished: the cost is an upper bound.
+prices:
+  openai/gpt-5.4-2026-03-05:
+    input: 2.50
+    output: 15.00

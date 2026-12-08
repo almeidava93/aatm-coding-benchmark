@@ -1,0 +1,23 @@
+# Tuning sample of aci-bench (README §5.1).
+# 20 of the 67 documents of the train split, seed 20261207.
+# Drawn with: python -m aatm_coding_benchmark.sampling aci-bench. Don't edit.
+D2N002
+D2N006
+D2N010
+D2N014
+D2N019
+D2N020
+D2N021
+D2N022
+D2N035
+D2N038
+D2N039
+D2N041
+D2N042
+D2N050
+D2N052
+D2N059
+D2N061
+D2N063
+D2N065
+D2N067

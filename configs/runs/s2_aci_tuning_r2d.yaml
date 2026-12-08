@@ -1,0 +1,24 @@
+# S2, the main system, on the ACI-BENCH tuning sample (README §4, §5.1).
+# Tuning round 2, arm 2D (docs/tuning_log.md): round 1 plus general combination codes,
+# in the extraction (coded_with) and in the code choice (the rules).
+system: s2
+dataset: aci-bench
+documents: tuning
+model: openai/gpt-5.4-2026-03-05
+# No settings: the provider's defaults (temperature, reasoning effort), README §4.
+retriever: embeddinggemma-300M
+options:
+  definitions: configs/definitions/diagnoses_v4.yaml
+  # The coding rules S1 gets too, given to the agent as its instructions
+  # (precisiondata/aatm#127), so the systems differ only in their pipeline.
+  rules: configs/prompts/coding_rules_v2d.md
+  # aatm's AgenticCoder defaults: tool calls per mention, results per search.
+  max_tool_calls: 8
+  top_k: 10
+runs: 5
+# USD per million tokens, standard tier (developers.openai.com, checked 2026-12-07).
+# Cached input ($0.25/M) is not distinguished: the cost is an upper bound.
+prices:
+  openai/gpt-5.4-2026-03-05:
+    input: 2.50
+    output: 15.00

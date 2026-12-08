@@ -1,0 +1,94 @@
+# yaml-language-server: $schema=https://precisiondata.github.io/aatm/latest/schemas/entity_definitions.schema.json
+
+# Encounter diagnoses for document-level ICD-10-CM coding (systems S1 and S2, README §4).
+#
+# The extractor finds the mentions; S1 and S2 code each mention, and the document's
+# prediction is the set of distinct codes. The definitions follow the ICD-10-CM
+# Official Guidelines for Coding and Reporting, Section IV (outpatient services):
+#
+# - Code the conditions addressed at this encounter: evaluated, treated, monitored or
+#   that affect the care given. Chronic conditions managed at the visit count.
+# - Do not code uncertain diagnoses ("probable", "rule out", "suspected"): code the
+#   signs and symptoms instead. Mentions keep a `certainty` attribute, and the systems
+#   drop the `uncertain` ones.
+# - Code signs and symptoms only when no confirmed diagnosis explains them.
+# - Code status and history (Z codes) when they affect care: a transplant, a past
+#   cancer, an implant, a past surgery.
+# - For an injury, also code how it happened, where, and the activity (external cause
+#   codes, chapter 20).
+# - Negated conditions ("denies chest pain") and family history are not coded.
+#
+# One mention per condition: several mentions of one condition would each be coded,
+# so the extractor picks the most specific one.
+#
+# Tuned only on the tuning sample (README §5.1).
+#
+# v2 (tuning round 1, docs/tuning_log.md): a diagnosis or status is extracted only
+# when the clinician's assessment and plan address it at this encounter. A condition
+# that is only mentioned in the history, the review of systems or the exam is left
+# out (Section IV.J: code the conditions that require or affect care at this
+# encounter).
+
+- name: Encounter diagnosis
+  key: encounter_diagnosis
+  definition: >
+    A disease, disorder, injury, sign or symptom of the patient that the clinician
+    addresses at this encounter: evaluates, treats, monitors, or takes into account in
+    the plan. Extract it only if the clinician's assessment or plan addresses it
+    (usually the ASSESSMENT, PLAN or ASSESSMENT AND PLAN section); a condition only
+    mentioned in the history, past history, review of systems, exam or results, and
+    not taken up in the assessment or plan, is not addressed at this encounter.
+    Include chronic conditions managed at this visit, and injuries. Include a
+    sign or symptom only when no diagnosis made at this encounter explains it, for
+    example "elevated blood sugar" without a diabetes diagnosis, but not "knee pain"
+    when the knee pain is due to a diagnosed osteoarthritis. Exclude conditions the
+    patient does not have (negated, "denies", "no"), family history, conditions that
+    have resolved and need no care, and findings that are only normal. Extract each
+    condition once, choosing its most specific mention, usually the one in the
+    assessment or plan: for example "osteoarthritis of the right knee" rather than
+    "knee arthritis".
+  attributes:
+    - key: certainty
+      description: How sure the clinician is that the patient has this condition.
+      required: true
+      labels:
+        - value: confirmed
+          description: >
+            Stated as a fact or as the working diagnosis the clinician treats.
+        - value: uncertain
+          description: >
+            Qualified as probable, possible, suspected, questionable, likely, "rule
+            out", "concern for", "versus", or still to be confirmed by tests.
+
+- name: Diagnosis detail
+  key: diagnosis_detail
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    A detail stated elsewhere in the note, not inside the diagnosis mention itself,
+    that changes how its parent diagnosis is coded: the side (right, left, bilateral),
+    the body site, the type or cause, the severity or stage, whether it is acute or
+    chronic, a complication, or a linked condition (for example "due to his diabetes").
+    Extract only details the parent mention lacks.
+
+- name: Health status or history
+  key: health_status
+  definition: >
+    A past condition, procedure or ongoing status of the patient that affects the care
+    given at this encounter: an organ transplant, an amputation, an implant or device,
+    a past surgery such as a cataract extraction, a personal history of cancer, or the
+    long-term use of a drug the clinician monitors. Extract it only if the clinician's
+    assessment or plan refers to it. Exclude family history, and past conditions the
+    note mentions only in the history, review of systems or exam. Extract each status
+    once, choosing its most specific mention: for example "status post basal cell
+    carcinoma removal" rather than "skin cancer removed".
+
+- name: Cause of injury
+  key: cause_of_injury
+  has_parent: true
+  parent_key: encounter_diagnosis
+  definition: >
+    For an injury, how it happened (for example "slipped on the ice", "fell off a
+    ladder", "twisted it"), where it happened (for example "at home", "on the
+    basketball court"), or what the patient was doing (for example "playing soccer",
+    "running"). Link it to the injury it caused.

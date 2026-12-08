@@ -1,12 +1,46 @@
 [project]
 name = "aatm-coding-benchmark"
 version = "0.1.0"
-description = "Add your description here"
+description = "Benchmarking aatm on document-level ICD-10 coding (ACI-BENCH, MDACE)"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "aatm>=0.4.0",
+    "aatm[pgvector] @ git+https://github.com/precisiondata/aatm.git@a2346c43ddf3f0061b331b61e63862087fe4cbf3",
     "mypy>=2.4.1",
+    "numpy>=2",
+    "pydantic>=2",
     "pytest>=9.2.0",
+    "python-dotenv>=1",
+    "pyyaml>=6",
     "ruff>=0.17.6",
+    # Direct, so that uv can take it from the CUDA index on Windows (below).
+    "torch>=2.15",
+    "types-pyyaml>=6",
 ]
+
+# PyPI's Windows torch is CPU-only. On Windows, take torch from PyTorch's CUDA 13.2
+# index, so local embedding models (embeddinggemma, README §4) run on the GPU.
+# Linux (and CI) keep PyPI's torch, which includes CUDA there.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
+
+[build-system]
+requires = ["uv_build>=0.9.25,<0.10"]
+build-backend = "uv_build"
+
+[tool.mypy]
+# Downloaded datasets and the MIMIC download contain third-party scripts.
+exclude = ["^data/", "^physionet\\.org/"]
+
+[[tool.mypy.overrides]]
+# aatm ships no type information (no py.typed marker).
+module = ["aatm", "aatm.*"]
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

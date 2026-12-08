@@ -1,0 +1,110 @@
+{
+  "config": {
+    "name": "s2_aci_final",
+    "system": "s2",
+    "dataset": "aci-bench",
+    "documents": "all",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "retriever": "embeddinggemma-300M",
+    "options": {
+      "definitions": "configs/definitions/diagnoses_v5.yaml",
+      "rules": "configs/prompts/coding_rules_v2d.md",
+      "max_tool_calls": 8,
+      "top_k": 10
+    }
+  },
+  "config_hash": "8e60ecbc06495bbf49b4619ced052f14c2d973790c504ec1ce5988b3806e9a16",
+  "run": 5,
+  "system": {
+    "system": "s2",
+    "model": "openai/gpt-5.4-2026-03-05",
+    "settings": {},
+    "retriever": "embeddinggemma-300M",
+    "vocabularies": [
+      "ICD10CM"
+    ],
+    "max_tool_calls": 8,
+    "top_k": 10,
+    "definitions_file": "configs/definitions/diagnoses_v5.yaml",
+    "definitions_sha256": "3cb4ba2fb28727fec60dec762ea5ddbcf702752fa8fb32c8747928a31c1b708f",
+    "definitions": "# yaml-language-server: $schema=https://precisiondata.github.io/aatm/latest/schemas/entity_definitions.schema.json\n\n# Encounter diagnoses for document-level ICD-10-CM coding (systems S1 and S2, README §4).\n#\n# The extractor finds the mentions; S1 and S2 code each mention, and the document's\n# prediction is the set of distinct codes. The definitions follow the ICD-10-CM\n# Official Guidelines for Coding and Reporting, Section IV (outpatient services):\n#\n# - Code the conditions addressed at this encounter: evaluated, treated, monitored or\n#   that affect the care given. Chronic conditions managed at the visit count.\n# - Do not code uncertain diagnoses (\"probable\", \"rule out\", \"suspected\"): code the\n#   signs and symptoms instead. Mentions keep a `certainty` attribute, and the systems\n#   drop the `uncertain` ones.\n# - Code signs and symptoms only when no confirmed diagnosis explains them.\n# - Code status and history (Z codes) when they affect care: a transplant, a past\n#   cancer, an implant, a past surgery.\n# - For an injury, also code how it happened, where, and the activity (external cause\n#   codes, chapter 20).\n# - Negated conditions (\"denies chest pain\") and family history are not coded.\n#\n# One mention per condition: several mentions of one condition would each be coded,\n# so the extractor picks the most specific one.\n#\n# Tuned only on the tuning sample (README §5.1).\n#\n# v2 (tuning round 1, docs/tuning_log.md): a diagnosis or status is extracted only\n# when the clinician's assessment and plan address it at this encounter. A condition\n# that is only mentioned in the history, the review of systems or the exam is left\n# out (Section IV.J: code the conditions that require or affect care at this\n# encounter).\n#\n# v3 (tuning round 2, arm 2C): the cause of an injury is split into how it happened,\n# where and the activity, each coded on its own: ICD-10-CM codes each with its own\n# external cause code (W/V/X, Y92 place of occurrence, Y93 activity).\n#\n# v4 (tuning round 2, arm 2D): a diagnosis records the other conditions ICD-10-CM codes\n# together with it in a combination code (Section I.B, combination codes; I.A.15, the\n# \"with\" convention), so that each is coded knowing its partner.\n#\n# v5 (tuning round 3): v3 and v4 together, the kept arms 2C and 2D.\n\n- name: Encounter diagnosis\n  key: encounter_diagnosis\n  definition: >\n    A disease, disorder, injury, sign or symptom of the patient that the clinician\n    addresses at this encounter: evaluates, treats, monitors, or takes into account in\n    the plan. Extract it only if the clinician's assessment or plan addresses it\n    (usually the ASSESSMENT, PLAN or ASSESSMENT AND PLAN section); a condition only\n    mentioned in the history, past history, review of systems, exam or results, and\n    not taken up in the assessment or plan, is not addressed at this encounter.\n    Include chronic conditions managed at this visit, and injuries. Include a\n    sign or symptom only when no diagnosis made at this encounter explains it, for\n    example \"elevated blood sugar\" without a diabetes diagnosis, but not \"knee pain\"\n    when the knee pain is due to a diagnosed osteoarthritis. Exclude conditions the\n    patient does not have (negated, \"denies\", \"no\"), family history, conditions that\n    have resolved and need no care, and findings that are only normal. Extract each\n    condition once, choosing its most specific mention, usually the one in the\n    assessment or plan: for example \"osteoarthritis of the right knee\" rather than\n    \"knee arthritis\".\n  attributes:\n    - key: certainty\n      description: How sure the clinician is that the patient has this condition.\n      required: true\n      labels:\n        - value: confirmed\n          description: >\n            Stated as a fact or as the working diagnosis the clinician treats.\n        - value: uncertain\n          description: >\n            Qualified as probable, possible, suspected, questionable, likely, \"rule\n            out\", \"concern for\", \"versus\", or still to be confirmed by tests.\n\n- name: Diagnosis detail\n  key: diagnosis_detail\n  has_parent: true\n  parent_key: encounter_diagnosis\n  definition: >\n    A detail stated elsewhere in the note, not inside the diagnosis mention itself,\n    that changes how its parent diagnosis is coded: the side (right, left, bilateral),\n    the body site, the type or cause, the severity or stage, whether it is acute or\n    chronic, a complication, or a linked condition (for example \"due to his diabetes\").\n    Extract only details the parent mention lacks.\n\n- name: Condition coded with it\n  key: coded_with\n  has_parent: true\n  parent_key: encounter_diagnosis\n  definition: >\n    Another condition of the patient, also addressed at this encounter, that\n    ICD-10-CM codes together with the parent diagnosis in a combination code: the\n    note links them (\"due to\", \"secondary to\", \"with\", \"from\"), or ICD-10-CM presumes\n    the link even when the note does not state it (the \"with\" convention of the\n    Alphabetic Index). Examples: hypertension with heart disease, heart failure or\n    chronic kidney disease; diabetes with chronic kidney disease, neuropathy,\n    retinopathy, hyperglycemia or a foot ulcer; COPD or asthma with an acute\n    exacerbation or a lower respiratory infection. Extract the other condition's\n    mention, for both conditions of the pair: each is the parent of the other.\n    Do not extract conditions that are unrelated, or that the clinician says are due\n    to something else.\n\n- name: Health status or history\n  key: health_status\n  definition: >\n    A past condition, procedure or ongoing status of the patient that affects the care\n    given at this encounter: an organ transplant, an amputation, an implant or device,\n    a past surgery such as a cataract extraction, a personal history of cancer, or the\n    long-term use of a drug the clinician monitors. Extract it only if the clinician's\n    assessment or plan refers to it. Exclude family history, and past conditions the\n    note mentions only in the history, review of systems or exam. Extract each status\n    once, choosing its most specific mention: for example \"status post basal cell\n    carcinoma removal\" rather than \"skin cancer removed\".\n\n- name: How an injury happened\n  key: injury_mechanism\n  has_parent: true\n  parent_key: encounter_diagnosis\n  definition: >\n    For an injury, how it happened: the mechanism or event, for example \"slipped on\n    the ice\", \"fell off a ladder\", \"twisted it\", \"hit by a ball\". Link it to the\n    injury it caused.\n\n- name: Where an injury happened\n  key: injury_place\n  has_parent: true\n  parent_key: encounter_diagnosis\n  definition: >\n    For an injury, the place where it happened, when the note states it, for example\n    \"at home\", \"in the driveway\", \"on the basketball court\", \"at work\". Link it to the\n    injury it caused.\n\n- name: Activity when an injury happened\n  key: injury_activity\n  has_parent: true\n  parent_key: encounter_diagnosis\n  definition: >\n    For an injury, what the patient was doing when it happened, when the note states\n    it, for example \"playing soccer\", \"running\", \"skiing\", \"taking out the trash\".\n    Link it to the injury it caused.\n",
+    "extractor_instructions_sha256": "b56556cca29d39f5fcd1133c6f425e657d400c422541b71b601df23deb95bcf6",
+    "rules_file": "configs/prompts/coding_rules_v2d.md",
+    "rules_sha256": "610a10db7da534102ee315f570fe04c8ab95f2400a15e93ed0ef64ce1624457f",
+    "rules": "ICD-10-CM coding rules, following the ICD-10-CM Official Guidelines for Coding and Reporting, Section IV (outpatient services):\n\n- Code the mention with the most specific code its text, its details and its line of the note support: laterality, site, type, acuity, complications. Use an \"unspecified\" code only when the note says nothing more.\n- Never code to a category that has more specific codes below it.\n- Combination codes: when one ICD-10-CM code classifies the mention together with a condition coded with it (two conditions, or a condition with its complication or manifestation), use that combination code rather than separate codes. ICD-10-CM presumes the link between conditions joined by \"with\" in the Alphabetic Index, even when the note does not state it, unless the clinician says they are unrelated (Sections I.A.15 and I.B): for example hypertension with heart disease or heart failure (I11), with chronic kidney disease (I12) or with both (I13); diabetes with its complications (E11.2-E11.6); COPD with an acute exacerbation (J44.1). When the combination code calls for an additional code that the mention itself supplies, such as the type of heart failure or the stage of chronic kidney disease, code the mention with that code.\n- Injury and external cause codes need their 7th character: \"A\" for the initial encounter (active treatment), \"D\" for a subsequent encounter, \"S\" for a sequela.\n- For a cause of injury, use the external cause code (chapter 20) for how it happened, where, or the activity, as the mention describes.\n- For a health status or history, use the status or personal history code (Z code).\n- If no code fits the mention, give none. A wrong code is worse than no code.\n",
+    "target_template": "ICD-10-CM code of a {kind}",
+    "kind_labels": {
+      "encounter_diagnosis": "diagnosis addressed at this encounter",
+      "health_status": "health status or history",
+      "cause_of_injury": "cause of an injury (external cause)",
+      "injury_mechanism": "how an injury happened (external cause)",
+      "injury_place": "place where an injury happened (external cause, place of occurrence)",
+      "injury_activity": "activity during which an injury happened (external cause, activity)"
+    },
+    "agent": {
+      "class": "aatm.concept_search.agent.ConceptSearchAgent",
+      "max_tool_calls": 8,
+      "top_k": 10,
+      "actions": [
+        "semantic_search",
+        "lexical_search",
+        "code_lookup",
+        "concept_details",
+        "hierarchy"
+      ],
+      "system_prompt_sha256": "edcf3403c92bd0570c3ef1fd69c9bed6ce8b3151d679d95e1cfc2b2f3665b3cc",
+      "system_prompt": "You code clinical text to a code of a source vocabulary of the OMOP vocabularies, such as ICD-10-CM. You search the vocabularies with tools, one action per turn, until you find the code that matches the text in its context, or conclude that there is none.\n\nAnswer: a concept from ICD10CM, standard or not. Only finish with a concept id that a tool returned in this conversation; tool results only list concepts that qualify.\n\nHow to search:\n- Write your own queries: expand abbreviations (\"Hb\" -> \"hemoglobin\", \"K\" -> \"potassium\"), translate non-English terms (\"potássio\" -> \"potassium\"), rephrase, and add what the context says (specimen, unit, timing), e.g. \"creatinine serum mass volume\".\n- Embedding (semantic) search can miss exact names; lexical search finds names and synonyms containing every word of the query. Use few, distinctive words for it.\n- Use the context to tell variants apart: the specimen (serum or plasma, blood, urine, CSF), the property implied by the unit (mg/dL: mass/volume; mmol/L: moles/volume; %: fraction or ratio; a ratio unit: ratio), the timing (fasting, 24 hour) and the method.\n- When the context does not say, prefer the usual clinical variant (serum or plasma for chemistry, blood for hematology) and say so in your reasoning.\n- Check concept_details (LOINC axes: component, property, time, system, scale, method) when variants look alike. Use hierarchy to move to a more general or more specific concept.\n- Codes are hierarchical: prefer the most specific code the text and context support (a code without children, which is usually the billable one), and use hierarchy children to find it. When the context does not state a detail the codes distinguish, take the code for an unspecified one rather than inventing it.\n\nActions (fill only the fields an action uses, null for the others):\n- semantic_search: query. Embedding search over concept names and synonyms.\n- lexical_search: query. Names and synonyms containing every word of the query.\n- code_lookup: query = a code, e.g. '2160-0' or 'I63'. Finds it in every vocabulary, with the standard concepts it maps to.\n- concept_details: concept_id. Domain, synonyms, LOINC axes, 'Maps to'.\n- hierarchy: concept_id and direction (parents or children).\n- finish: concept_id (or null if no concept fits) and confidence.\n\nConfidence scale for finish:\n- high: the concept matches the text and everything the context states.\n- medium: the right concept, but a detail the context does not state was assumed.\n- low: the closest concept available, with a known mismatch or real ambiguity.\n\nTask instructions:\nICD-10-CM coding rules, following the ICD-10-CM Official Guidelines for Coding and Reporting, Section IV (outpatient services):\n\n- Code the mention with the most specific code its text, its details and its line of the note support: laterality, site, type, acuity, complications. Use an \"unspecified\" code only when the note says nothing more.\n- Never code to a category that has more specific codes below it.\n- Combination codes: when one ICD-10-CM code classifies the mention together with a condition coded with it (two conditions, or a condition with its complication or manifestation), use that combination code rather than separate codes. ICD-10-CM presumes the link between conditions joined by \"with\" in the Alphabetic Index, even when the note does not state it, unless the clinician says they are unrelated (Sections I.A.15 and I.B): for example hypertension with heart disease or heart failure (I11), with chronic kidney disease (I12) or with both (I13); diabetes with its complications (E11.2-E11.6); COPD with an acute exacerbation (J44.1). When the combination code calls for an additional code that the mention itself supplies, such as the type of heart failure or the stage of chronic kidney disease, code the mention with that code.\n- Injury and external cause codes need their 7th character: \"A\" for the initial encounter (active treatment), \"D\" for a subsequent encounter, \"S\" for a sequela.\n- For a cause of injury, use the external cause code (chapter 20) for how it happened, where, or the activity, as the mention describes.\n- For a health status or history, use the status or personal history code (Z code).\n- If no code fits the mention, give none. A wrong code is worse than no code.\n"
+    }
+  },
+  "documents": {
+    "count": 207,
+    "ids_sha256": "5222e64a7c0d068bbbb8b8e5e16a70cb6fd4d3bd66739cbcc0f6fbfb65e22b7c"
+  },
+  "data_files": {
+    "data/processed/aci-bench/train.jsonl": "30b97067b2f17bebd9d97c517fd3c603235844fcc8d702ac51fd2d125a1ceaec",
+    "data/processed/aci-bench/valid.jsonl": "428031c2de07051a39863efee3dc966ed65faff7426ce0bfaed0c06412a5c8ff",
+    "data/processed/aci-bench/test.jsonl": "6e197b826f058fc65033e089d16fbc2d2ebbaf734df244437aca7dcca05b105b"
+  },
+  "repository": {
+    "commit": "ed30cdea9e7f3bb57eec7aa864695689fb5d3388",
+    "dirty": false,
+    "tags": [
+      "frozen-aci-v1"
+    ]
+  },
+  "aatm": {
+    "version": "0.4.0",
+    "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+  },
+  "vocabularies": {
+    "ICD10CM": "ICD10CM FY2027 code descriptions",
+    "ICD10PCS": "ICD10PCS 2027",
+    "SNOMED": "2026-02-01 SNOMED CT International Edition; 2026-03-01 SNOMED CT US Edition; 2026-04-08 SNOMED CT UK Edition"
+  },
+  "python": "3.12.12",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "sessions": [
+    {
+      "started_at": "2026-12-08T18:54:14+00:00",
+      "repository": {
+        "commit": "ed30cdea9e7f3bb57eec7aa864695689fb5d3388",
+        "dirty": false,
+        "tags": [
+          "frozen-aci-v1"
+        ]
+      },
+      "aatm": {
+        "version": "0.4.0",
+        "commit": "a2346c43ddf3f0061b331b61e63862087fe4cbf3"
+      },
+      "finished_at": "2026-12-08T19:00:48+00:00",
+      "coded": 207,
+      "summary": {
+        "coded": 207,
+        "failed": 0,
+        "remaining": 0
+      }
+    }
+  ]
+}
